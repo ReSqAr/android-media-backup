@@ -60,4 +60,42 @@ B (SAF) — slow per-file IPC, no change signal, no advantage over A for media.
 
 ---
 
-## Q2 — Workload and what is already in the bucket (asked, open)
+## Q2 — Workload and what is already in the bucket
+
+**Answers.**
+- Source: the camera folder only (`DCIM/Camera/`), ≈20k items, ≈80 GB.
+  Photos 2–10 MB, videos up to a few 100 MB.
+- The bucket holds much more (older phones). This phone's files are already
+  (mostly) synced under some prefix. The app asks for the prefix during setup.
+  It must also work from scratch, i.e. a full 80 GB backfill.
+- **Location data is non-negotiable.** Losing EXIF/video location counts as data
+  corruption. Either A (MediaStore) guarantees it, or fall back to B (SAF).
+- Same-day backup is enough. Stretch goal: a foreground "accelerate" mode.
+- **New constraint: Play Store eventually.** (Draft 0 listed Play Store as a
+  non-goal; it is now a *design constraint*: avoid anything Play policy would
+  reject, though v1 is still sideloaded.)
+
+**Consequences adopted.**
+- Location guarantee with A is achieved by **failing closed**: bytes are only ever
+  read through `MediaStore.setRequireOriginal(uri)`, which throws unless
+  `ACCESS_MEDIA_LOCATION` is held. There is no fallback read path; a missing
+  permission stops the target with an "attention" state, never uploads redacted
+  bytes. Pinned by an instrumented test: geotagged JPEG + MP4 uploaded to MinIO
+  are byte-identical to the originals pulled via adb. B stays the documented
+  fallback should that test ever fail.
+- A *target* = (MediaStore folder, bucket prefix);
+  `key = prefix + path relative to the folder` (rclone `copy` semantics, as in
+  draft 0). With a flat camera folder: `prefix + DISPLAY_NAME`.
+- Existing rclone uploads are adopted by the sync rule (upload time ≥ capture
+  mtime) with zero re-uploads, provided the prefix is right. Setup should show a
+  preview ("N of M local files already present under this prefix") so a wrong
+  prefix is caught before the first pass.
+- Backfill sizing: 80 GB at 10–20 MB/s ≈ 1–2 h, within the ~6 h/day `dataSync`
+  budget; videos of a few 100 MB → multipart with 8 MiB parts (far from 10k parts).
+- Play constraint rules out `MANAGE_EXTERNAL_STORAGE`-only designs and the
+  `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` direct prompt (deep-link to settings
+  instead); `dataSync` FGS needs a Play declaration — acceptable.
+
+---
+
+## Q3 — Execution model: one idempotent reconcile pass vs three loops (asked, open)

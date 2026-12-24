@@ -38,13 +38,13 @@ tests · sideloaded APK · no encryption, no hashing in v1.
 | # | Topic | My recommendation | Predicted answer |
 | --- | --- | --- | --- |
 | ~~Q1~~ | Source model → **A, MediaStore** (settled) | recommended C | **miss** — predicted C. Signal: prefer platform-native/conventional paths over clever shortcuts; I'll weight that in later predictions (e.g. Q4 SDK vs own client now ●○○). |
-| Q2 | Requirements: #files, total GB, largest video, backup latency target, what is already in the bucket (rclone layout?) | — (facts from you) | ~10⁴–10⁵ files, 100s of GB, videos up to a few GB, "same day" latency, existing rclone mirror of DCIM ●○○ |
+| ~~Q2~~ | Workload → Camera only, 20k / 80 GB, already synced under a prefix, same-day; **location must be lossless; Play Store eventually** | — | mostly hit; missed the Play Store goal and the strength of the location requirement. Signal: data integrity > speed/simplicity; treat Play policy as a filter on every choice. |
 | Q3 | Execution model: one reconcile pass per run vs three loops | One pass | agree ●●● |
 | Q4 | S3 client: AWS SDK for Kotlin vs own minimal client on OkHttp | Own client (~6 operations, SigV4) | agree ●●○ |
 | Q5 | Hetzner probe as an allowed pre-sign-off spike | Yes, tiny CLI/test against a throwaway bucket | yes ●●○ |
-| Q6 | Background execution: WorkManager long-running (dataSync FGS) vs user-initiated data-transfer jobs | WorkManager FGS, resume-first | agree ●●○ |
+| Q6 | Background execution (incl. stretch: foreground "accelerate" mode, likely a user-initiated data-transfer job / visible FGS): WorkManager long-running (dataSync FGS) vs user-initiated data-transfer jobs | WorkManager FGS, resume-first | agree ●●○ |
 | Q7 | Overwrite protection: bucket versioning + noncurrent expiry | Enable, expire noncurrent after N days | yes ●●○ |
-| Q8 | Key layout: `prefix + RELATIVE_PATH + DISPLAY_NAME` (storage-root-relative, falls out of Q1) vs strip the source folder | storage-root-relative | likely folded into Q2 ●●○ |
+| ~~Q8~~ | Key layout → `prefix + path relative to folder` (settled with Q2, rclone semantics) | | |
 | Q9 | Config shape: one remote (endpoint, bucket, creds) × N targets | yes | yes ●●● |
 | Q10 | Filters: media types (images, videos; audio?) + folder list; pending/trashed handled by MediaStore | images+videos | yes ●●○ |
 | Q11 | UI scope v1 (cards + details + pause) | as draft | yes ●●● |
@@ -89,6 +89,12 @@ Hetzner Object Storage is Ceph RGW-based ●●○, which predicts most answers:
   only `DATE_MODIFIED`. ●●●
 - With MediaStore the core no longer touches a filesystem: the JVM tests need a
   `MediaSource` fake; the real adapter is tested on Robolectric/device. ●●●
+
+- Location redaction zeroes bytes in place → size unchanged → only a byte
+  comparison catches it. Hence the fail-closed read path + instrumented test. ●●○
+- Play "Photo and video permissions" policy: broad `READ_MEDIA_*` allowed only
+  for apps whose core purpose needs it; backup apps should qualify, but expect a
+  declaration form. ●●○
 
 ## 6. Things I deliberately parked
 
