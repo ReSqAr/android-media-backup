@@ -24,7 +24,7 @@ Consequences I expect to carry through the design:
   ≈ 100 requests; Hetzner has no per-request fee ●●○), so we need no "uploaded"
   table at all. This makes "DB is a cache" literally true.
 - The core (scan → list → diff → execute) is pure JVM. Android is a shell:
-  permissions, scheduling/gates, foreground execution, UI, secrets.
+  MediaStore adapter, permissions, scheduling/gates, foreground execution, UI, secrets.
 
 ## 2. Draft 0 decisions I consider settled unless you object
 
@@ -37,16 +37,16 @@ tests · sideloaded APK · no encryption, no hashing in v1.
 
 | # | Topic | My recommendation | Predicted answer |
 | --- | --- | --- | --- |
-| Q1 | Source model: MediaStore / SAF / all-files | All-files + `java.nio` | C ●●○ (maybe "C, but only DCIM/Pictures for now") |
+| ~~Q1~~ | Source model → **A, MediaStore** (settled) | recommended C | **miss** — predicted C. Signal: prefer platform-native/conventional paths over clever shortcuts; I'll weight that in later predictions (e.g. Q4 SDK vs own client now ●○○). |
 | Q2 | Requirements: #files, total GB, largest video, backup latency target, what is already in the bucket (rclone layout?) | — (facts from you) | ~10⁴–10⁵ files, 100s of GB, videos up to a few GB, "same day" latency, existing rclone mirror of DCIM ●○○ |
 | Q3 | Execution model: one reconcile pass per run vs three loops | One pass | agree ●●● |
 | Q4 | S3 client: AWS SDK for Kotlin vs own minimal client on OkHttp | Own client (~6 operations, SigV4) | agree ●●○ |
 | Q5 | Hetzner probe as an allowed pre-sign-off spike | Yes, tiny CLI/test against a throwaway bucket | yes ●●○ |
 | Q6 | Background execution: WorkManager long-running (dataSync FGS) vs user-initiated data-transfer jobs | WorkManager FGS, resume-first | agree ●●○ |
 | Q7 | Overwrite protection: bucket versioning + noncurrent expiry | Enable, expire noncurrent after N days | yes ●●○ |
-| Q8 | Key layout: relative to storage root vs per-source root + prefix | Storage-root-relative (`DCIM/Camera/x.jpg`), matches typical rclone usage | depends on Q2's bucket state ●○○ |
+| Q8 | Key layout: `prefix + RELATIVE_PATH + DISPLAY_NAME` (storage-root-relative, falls out of Q1) vs strip the source folder | storage-root-relative | likely folded into Q2 ●●○ |
 | Q9 | Config shape: one remote (endpoint, bucket, creds) × N targets | yes | yes ●●● |
-| Q10 | Filters: built-in excludes (`.pending-*`, `.trashed-*`, `.thumbnails`, `.nomedia`) + user globs? | built-ins only in v1 | yes ●●○ |
+| Q10 | Filters: media types (images, videos; audio?) + folder list; pending/trashed handled by MediaStore | images+videos | yes ●●○ |
 | Q11 | UI scope v1 (cards + details + pause) | as draft | yes ●●● |
 | Q12 | Observability: in-app event log + exportable log file | yes | yes ●●○ |
 
@@ -71,9 +71,11 @@ Hetzner Object Storage is Ceph RGW-based ●●○, which predicts most answers:
 
 ## 5. "Surprising details of reality" I am tracking
 
-- Camera/Photos write in-progress and trashed files as hidden
-  `.pending-<ts>-name` / `.trashed-<ts>-name` on disk; a raw filesystem scan must
-  skip them (MediaStore does it for you). ●●●
+- MediaStore redacts EXIF location in bytes returned to apps lacking
+  `ACCESS_MEDIA_LOCATION` + `setRequireOriginal` → silently lossy backup with
+  unchanged size. Must be enforced (and ideally asserted in an instrumented test). ●●●
+- Android 14+ "Select photos" partial access: app must detect and demand full access. ●●●
+- Pending/trashed items: excluded by default MediaStore queries. ●●●
 - Google Photos "Save" after an edit overwrites the original in place → same
   key, new mtime → re-upload overwrites → versioning matters (Q7). ●●○
 - AWS SDKs (since early 2025) send CRC checksums by default, which broke several
@@ -83,9 +85,10 @@ Hetzner Object Storage is Ceph RGW-based ●●○, which predicts most answers:
 - Android 16 tightened JobScheduler runtime quotas, incl. jobs started while an
   FGS runs — need to confirm how WorkManager long-running workers are affected
   on the Pixel's Android version. ●○○
-- All-files access still cannot see `Android/data`, `Android/obb`. ●●●
-- MediaStore `DATE_MODIFIED` is seconds; `File.lastModified` is ms (f2fs). Mixing
-  them would cause spurious re-uploads → pick one source of mtime. ●●●
+- MediaStore `DATE_MODIFIED` is seconds; `File.lastModified` is ms (f2fs). Use
+  only `DATE_MODIFIED`. ●●●
+- With MediaStore the core no longer touches a filesystem: the JVM tests need a
+  `MediaSource` fake; the real adapter is tested on Robolectric/device. ●●●
 
 ## 6. Things I deliberately parked
 

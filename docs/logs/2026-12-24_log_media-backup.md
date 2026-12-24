@@ -29,8 +29,35 @@ a fallback.
 
 ---
 
-## Q1 — What is a "source", and how do we read it? (asked, open)
+## Q1 — What is a "source", and how do we read it?
 
 Options: (A) MediaStore, (B) Storage Access Framework tree URI,
 (C) all-files access (`MANAGE_EXTERNAL_STORAGE`) + plain `java.nio`.
-Recommendation: C. Answer pending.
+Recommendation was C.
+
+**Decision: A — MediaStore.**
+
+Consequences adopted (unless objected to):
+- A *source* is a MediaStore query: images + videos whose `RELATIVE_PATH` lies
+  under a configured folder (e.g. `DCIM/Camera/`). Non-media files are out of scope.
+- Relative path = `RELATIVE_PATH + DISPLAY_NAME` (already storage-root-relative).
+- mtime = `DATE_MODIFIED` (seconds) — the only mtime source, never mixed with
+  `File.lastModified`. Size = `SIZE`.
+- Pending and trashed items are excluded by MediaStore's default query; no
+  filename heuristics needed.
+- Bytes are read via `ContentResolver` with `MediaStore.setRequireOriginal(uri)`
+  and the `ACCESS_MEDIA_LOCATION` permission. Without it Android *redacts EXIF
+  GPS in the returned bytes* — a silently lossy backup that the size rule
+  cannot detect. Full (not "selected photos") media access is required.
+- `GENERATION_MODIFIED` (Android 11+) enables incremental scans; MediaStore
+  content-URI trigger signals changes.
+- The pure-JVM core sees the source only through a narrow interface
+  (`list entries`, `open entry at offset`); tests use an in-memory/temp-dir fake.
+
+Rejected: C (all-files) — would let the core run directly on a filesystem and
+cover non-media folders, but the user prefers the platform-native media path.
+B (SAF) — slow per-file IPC, no change signal, no advantage over A for media.
+
+---
+
+## Q2 — Workload and what is already in the bucket (asked, open)
