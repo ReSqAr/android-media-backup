@@ -1,0 +1,93 @@
+# Internal mental model — media backup app
+
+My working model, externalised so you can correct course cheaply. Not
+comprehensive, not append-only; rewritten as understanding changes.
+Confidence: ●●● sure · ●●○ likely · ●○○ guess.
+
+## 1. The framing I am using
+
+The app is a **one-way reconciler**, like a Kubernetes controller or
+`rclone copy --update --use-server-modtime`:
+
+```
+  desired   = scan(local source)          ─┐
+  actual    = list(bucket, prefix)        ─┼─> plan = diff(desired, actual) ─> execute(plan)
+  progress  = in-flight multipart state   ─┘          (upload-only, never delete)
+```
+
+Consequences I expect to carry through the design:
+- Draft 0's "three loops" become **phases of one reconcile pass**, not three
+  independently scheduled loops. Every pass is idempotent; a crash anywhere just
+  means "run the pass again". The only state worth persisting across passes is
+  in-flight multipart progress (an optimisation) and failure/backoff bookkeeping.
+- Listing the whole prefix every pass is cheap (1000 keys/request; 100k files
+  ≈ 100 requests; Hetzner has no per-request fee ●●○), so we need no "uploaded"
+  table at all. This makes "DB is a cache" literally true.
+- The core (scan → list → diff → execute) is pure JVM. Android is a shell:
+  permissions, scheduling/gates, foreground execution, UI, secrets.
+
+## 2. Draft 0 decisions I consider settled unless you object
+
+Copy-only / never delete · size+mtime rule against server last-modified ·
+streaming multipart with resumable uploadId · DB is a rebuildable cache ·
+Kotlin + Compose + WorkManager + Room · pure-JVM core with fakes + MinIO/Toxiproxy
+tests · sideloaded APK · no encryption, no hashing in v1.
+
+## 3. Question queue (ordered by leverage) with my predicted answers
+
+| # | Topic | My recommendation | Predicted answer |
+| --- | --- | --- | --- |
+| Q1 | Source model: MediaStore / SAF / all-files | All-files + `java.nio` | C ●●○ (maybe "C, but only DCIM/Pictures for now") |
+| Q2 | Requirements: #files, total GB, largest video, backup latency target, what is already in the bucket (rclone layout?) | — (facts from you) | ~10⁴–10⁵ files, 100s of GB, videos up to a few GB, "same day" latency, existing rclone mirror of DCIM ●○○ |
+| Q3 | Execution model: one reconcile pass per run vs three loops | One pass | agree ●●● |
+| Q4 | S3 client: AWS SDK for Kotlin vs own minimal client on OkHttp | Own client (~6 operations, SigV4) | agree ●●○ |
+| Q5 | Hetzner probe as an allowed pre-sign-off spike | Yes, tiny CLI/test against a throwaway bucket | yes ●●○ |
+| Q6 | Background execution: WorkManager long-running (dataSync FGS) vs user-initiated data-transfer jobs | WorkManager FGS, resume-first | agree ●●○ |
+| Q7 | Overwrite protection: bucket versioning + noncurrent expiry | Enable, expire noncurrent after N days | yes ●●○ |
+| Q8 | Key layout: relative to storage root vs per-source root + prefix | Storage-root-relative (`DCIM/Camera/x.jpg`), matches typical rclone usage | depends on Q2's bucket state ●○○ |
+| Q9 | Config shape: one remote (endpoint, bucket, creds) × N targets | yes | yes ●●● |
+| Q10 | Filters: built-in excludes (`.pending-*`, `.trashed-*`, `.thumbnails`, `.nomedia`) + user globs? | built-ins only in v1 | yes ●●○ |
+| Q11 | UI scope v1 (cards + details + pause) | as draft | yes ●●● |
+| Q12 | Observability: in-app event log + exportable log file | yes | yes ●●○ |
+
+Stop condition: after ~Q8 I expect remaining items to be local, and I will
+write the design doc unless my predictions start missing.
+
+## 4. Hetzner facts — expected probe results
+
+Hetzner Object Storage is Ceph RGW-based ●●○, which predicts most answers:
+
+| Question | Expected | Conf. | Design dependency |
+| --- | --- | --- | --- |
+| HeadObject works | yes | ●●● | none (we don't need it) |
+| `x-amz-meta-*` stored & returned on HEAD | yes | ●●○ | none in v1 |
+| ETag single-part = MD5 hex | yes | ●●○ | future deep-verify only |
+| ETag multipart = `md5(concat part md5s)-N` | yes | ●●○ | future deep-verify only |
+| ListMultipartUploads / AbortMultipartUpload | yes | ●●○ | orphan cleanup; fallback = only abort uploadIds we know from our DB |
+| Lifecycle AbortIncompleteMultipartUpload | yes | ●○○ | belt-and-braces for orphans |
+| Versioning | yes | ●●○ | Q7 |
+| Listing last-modified = completion time for multipart | ●○○ (AWS uses *initiation* time) | matters only if file changes mid-upload — already handled by pre-Complete re-check |
+| Rejects AWS SDK default CRC trailing checksums (`aws-chunked`) | possibly | ●○○ | argument for Q4 (own client: plain signed payload) |
+
+## 5. "Surprising details of reality" I am tracking
+
+- Camera/Photos write in-progress and trashed files as hidden
+  `.pending-<ts>-name` / `.trashed-<ts>-name` on disk; a raw filesystem scan must
+  skip them (MediaStore does it for you). ●●●
+- Google Photos "Save" after an edit overwrites the original in place → same
+  key, new mtime → re-upload overwrites → versioning matters (Q7). ●●○
+- AWS SDKs (since early 2025) send CRC checksums by default, which broke several
+  S3-compatible stores; needs explicit opt-out if we use the SDK. ●●○
+- Android 15+ `dataSync` FGS ≈ 6 h / 24 h; at ~10 MB/s that is still ~200 GB/day,
+  so the cap only matters for the initial backfill. ●●○
+- Android 16 tightened JobScheduler runtime quotas, incl. jobs started while an
+  FGS runs — need to confirm how WorkManager long-running workers are affected
+  on the Pixel's Android version. ●○○
+- All-files access still cannot see `Android/data`, `Android/obb`. ●●●
+- MediaStore `DATE_MODIFIED` is seconds; `File.lastModified` is ms (f2fs). Mixing
+  them would cause spurious re-uploads → pick one source of mtime. ●●●
+
+## 6. Things I deliberately parked
+
+Developer-verification / distribution, encryption, deep verify, rename
+detection, delete mirroring, bandwidth limits — all draft-0 future work.
