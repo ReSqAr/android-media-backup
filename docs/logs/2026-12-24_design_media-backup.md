@@ -225,7 +225,7 @@ exhaustively over the `(state, event)` table.
 Plan-and-execute; all branching lives in `drain`, steps are straight-line.
 
 ```
-drain(target, mode):                       mode ∈ {Background, SyncNow}
+drain(target, mode):                       mode ∈ {Background, BackUpNow}
   checkClock()                             // server Date vs Clock (§7.3)
   scan(incremental)                        // full if MediaStore version changed
   if fullReconcileDue(daily) or dirty > 200:  reconcileByListing()
