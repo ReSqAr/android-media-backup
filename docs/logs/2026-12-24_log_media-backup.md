@@ -151,4 +151,41 @@ remote is the truth and the DB is rebuildable:
 
 ---
 
-## Q4 — Background execution model (asked, open)
+## Q4 — Background execution model
+
+Recommendation was short resumable WorkManager runs (no FGS) + a user-initiated
+data transfer job for the accelerate mode.
+
+**Decision: long-running foreground service.** Reason given: background work
+must not be silently downgraded (standby buckets, deferral) without the user
+knowing.
+
+**Underlying requirement, made explicit: no silent degradation.** Whatever the
+mechanism, Android can still refuse or stop work (background-start restrictions,
+the ~6 h/day `dataSync` cap, force-stop, battery restrictions). So the design
+gains an invariant: *every way the app can be prevented from working is visible
+as an attention state on the card and, if it persists, as a notification.*
+
+Consequences adopted (unless objected to):
+- Triggers (new-photo content-URI trigger, periodic, "sync now") enqueue one
+  WorkManager long-running worker that calls `setForeground` (type `dataSync`)
+  and drains the queue until empty or until the system timeout (`onTimeout`,
+  6 h/24 h on Android 15+). The FGS exists only while there is work; it is
+  not an always-on service (that would violate the `dataSync` contract).
+- The accelerate stretch goal collapses into "sync now, ignoring gates": same
+  worker, gates bypassed.
+- Starting an FGS from the background requires the app to be exempt from
+  battery optimisation ("Unrestricted"). Setup deep-links to the system
+  setting (Play-compatible); if missing → attention state.
+- If the FGS start is refused (`ForegroundServiceStartNotAllowedException`) or
+  the daily cap is hit, the worker continues as a plain worker (≈10 min, then
+  resumes later) **and** raises an attention state. Degraded, never silent.
+- Staleness watchdog: pending work and no successful drain for > 24 h →
+  notification. Checked by a periodic worker, on app open and after boot.
+
+Rejected: short runs + user-initiated data transfer job — robust and
+Play-preferred, but progress depends on opaque standby-bucket scheduling.
+
+---
+
+## Q5 — S3 client (asked, open)
