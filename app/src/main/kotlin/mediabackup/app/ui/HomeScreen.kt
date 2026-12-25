@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -256,8 +257,13 @@ internal fun CurrentFileRow(current: Pair<String, Long>?, progress: FileProgress
         // Ring, name and size belong to one file and cross-fade together; a new file starts empty.
         Crossfade(current, animationSpec = tween(250), label = "file") { file ->
             val live = progress?.takeIf { file != null && it.relPath == file.first }
+            // No rewind: once the next file takes over the progress, this one keeps its last value
+            // (full) while it fades out. Only a new report for this same file (a retry) can lower it.
+            var sent by remember { mutableLongStateOf(0L) }
+            LaunchedEffect(live) { if (live != null) sent = live.sent }
+            val size = file?.second ?: 0L
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ProgressRing(live?.let { it.sent.toFloat() / it.total.coerceAtLeast(1) } ?: 0f)
+                ProgressRing(sent.toFloat() / size.coerceAtLeast(1))
                 Column(Modifier.padding(start = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
                         file?.first?.substringAfterLast('/').orEmpty(),
@@ -267,7 +273,7 @@ internal fun CurrentFileRow(current: Pair<String, Long>?, progress: FileProgress
                         maxLines = 1,
                     )
                     Text(
-                        file?.let { sizeLine(it, live) }.orEmpty(),
+                        if (file == null) "" else progressOf(sent, size),
                         color = Muted,
                         fontSize = 12.sp,
                         lineHeight = 15.sp,
@@ -283,12 +289,6 @@ internal fun CurrentFileRow(current: Pair<String, Long>?, progress: FileProgress
 }
 
 /** Always "sent of total" ("0.0 of 5.2 MB" before the first bytes), so the line never changes shape. */
-private fun sizeLine(file: Pair<String, Long>, progress: FileProgress?): String {
-    val (path, size) = file
-    val sent = progress?.takeIf { it.relPath == path }?.sent ?: 0
-    return progressOf(sent, size)
-}
-
 fun progressOf(sent: Long, total: Long): String {
     val gb = total >= 1L shl 30
     val unit = if (gb) (1L shl 30).toDouble() else (1L shl 20).toDouble()
