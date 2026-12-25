@@ -6,8 +6,14 @@
  *   archive?   bucket holds a non-matching object → copy(key → archive, If-Match etag)
  *   size <= partSize ? PUT (Content-MD5) : multipart (resume session, Content-MD5 per part,
  *                                                     re-stat before Complete)
- *   HEAD ── size differs / missing ──> Ambiguous
+ *   every ETag the bucket answers must equal what we computed:
+ *     PUT, part   etag == md5(body)                      else BadDigest
+ *     Complete    etag == md5(part md5s) + "-" + parts   else BadDigest
+ *   HEAD ── missing / size differs ──> Ambiguous;  ETag differs ──> BadDigest
  *   Uploaded(remote)
+ *
+ * A file is Synced only on that last line: a 200 alone, or an object that is
+ * merely there, is never taken as proof that our bytes arrived.
  * ```
  *
  * Every error is turned into an [UploadOutcome] in [classify], the one place
@@ -49,16 +55,17 @@ class Uploader(
                 phase = Phase.Archive
                 archive(target, record, it)
             }
+            var expected = ""
             if (record.size <= MIN_PART_SIZE) {
                 discardSession(target, record)
                 phase = Phase.Put
-                putWhole(target, record, key)
+                expected = putWhole(target, record, key)
             } else {
-                val stopped = uploadParts(target, record, key, stopReason) { phase = it }
+                val stopped = uploadParts(target, record, key, stopReason, { phase = it }, { expected = it })
                 if (stopped != null) return stopped
             }
             phase = Phase.Verify
-            verify(key, record)
+            verify(key, record, expected)
         } catch (e: Exception) {
             classify(phase, e, target, record)
         }
@@ -119,12 +126,13 @@ class Uploader(
         events.emit(Level.Info, "archive", "${old.key} -> $archiveKey")
     }
 
-    private fun putWhole(target: Target, record: FileRecord, key: String) {
+    /** Returns the ETag the object must have. */
+    private fun putWhole(target: Target, record: FileRecord, key: String): String =
         media.open(target, record.mediaId).use { source ->
-            val length = record.size.toInt()
-            store.put(key, readBody(source, 0, length))
+            val body = readBody(source, 0, record.size.toInt())
+            val expected = hex(body.md5)
+            requireEtag("put", store.put(key, body), expected)
         }
-    }
 
     /** Returns a [UploadOutcome] when the upload ends early, null when it completed. */
     private fun uploadParts(
@@ -133,6 +141,7 @@ class Uploader(
         key: String,
         stopReason: () -> String?,
         enter: (Phase) -> Unit,
+        completed: (etag: String) -> Unit,
     ): UploadOutcome? {
         enter(Phase.Create)
         val session = resumableSession(target, record, key) ?: newSession(target, record, key)
@@ -145,7 +154,9 @@ class Uploader(
                 enter(Phase.Part)
                 val offset = (number - 1).toLong() * session.partSize
                 val length = minOf(session.partSize.toLong(), record.size - offset).toInt()
-                val etag = store.uploadPart(key, session.uploadId, number, readBody(source, offset, length))
+                val body = readBody(source, offset, length)
+                val etag =
+                    requireEtag("part $number", store.uploadPart(key, session.uploadId, number, body), hex(body.md5))
                 val part = CompletedPart(number, etag)
                 state.addPart(target.id, record.relPath, part)
                 done[number] = part
@@ -158,8 +169,10 @@ class Uploader(
             return UploadOutcome.LocalChanged
         }
         enter(Phase.Complete)
-        store.complete(key, session.uploadId, done.values.sortedBy { it.number })
+        val parts = done.values.sortedBy { it.number }
+        val returned = store.complete(key, session.uploadId, parts)
         state.deleteSession(target.id, record.relPath)
+        completed(requireEtag("complete", returned, multipartEtag(parts)))
         return null
     }
 
@@ -195,12 +208,23 @@ class Uploader(
         return session
     }
 
-    private fun verify(key: String, record: FileRecord): UploadOutcome {
+    private fun verify(key: String, record: FileRecord, expectedEtag: String): UploadOutcome {
         val remote = store.head(key) ?: return UploadOutcome.Ambiguous("object missing after upload")
         if (remote.size != record.size) {
             return UploadOutcome.Ambiguous("uploaded size ${remote.size} != local size ${record.size}")
         }
+        if (!remote.etag.equals(expectedEtag, ignoreCase = true)) {
+            // Not Ambiguous: a later size/mtime check could adopt the wrong bytes. Upload again.
+            return UploadOutcome.BadDigest("verify: bucket holds ETag ${remote.etag}, expected $expectedEtag")
+        }
         return UploadOutcome.Uploaded(remote)
+    }
+
+    private fun requireEtag(step: String, returned: String, expected: String): String {
+        if (!returned.equals(expected, ignoreCase = true)) {
+            throw StoreException.BadDigest("$step: bucket answered ETag $returned, expected $expected")
+        }
+        return expected
     }
 
     private fun abortQuietly(key: String, uploadId: String) {
@@ -216,6 +240,22 @@ class Uploader(
             filled += n
         }
         return Body(buffer, length, digest("MD5", length), digest("SHA-256", length))
+    }
+
+    private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+
+    /** S3's multipart ETag: md5 over the parts' binary md5s, then "-" and the part count. */
+    private fun multipartEtag(parts: List<CompletedPart>): String {
+        val md5 = MessageDigest.getInstance("MD5")
+        parts.forEach { part ->
+            md5.update(
+                part.etag
+                    .chunked(2)
+                    .map { it.toInt(16).toByte() }
+                    .toByteArray(),
+            )
+        }
+        return hex(md5.digest()) + "-" + parts.size
     }
 
     private fun digest(algorithm: String, length: Int): ByteArray =

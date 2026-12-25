@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
 private fun AppScreen(vm: AppViewModel) {
     val config by vm.config.collectAsState()
     var screen by rememberSaveable { mutableStateOf(if (config == null) Screen.Setup else Screen.Home) }
+    if (config == null) screen = Screen.Setup
     val busy by vm.busy.collectAsState()
     val message by vm.message.collectAsState()
     Column(Modifier.fillMaxSize()) {
@@ -218,6 +219,31 @@ private fun HomeScreen(vm: AppViewModel, onDetails: () -> Unit) {
 }
 
 @Composable
+private fun RemoveBackupButton(onConfirm: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    TextButton(onClick = { asking = true }) { Text("Remove this backup", color = MaterialTheme.colorScheme.error) }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Remove this backup?") },
+            text = {
+                Text(
+                    "Backing up stops and the app forgets the bucket, prefix and keys. " +
+                        "Nothing in the bucket is deleted. You can set up a new backup afterwards.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = false
+                    onConfirm()
+                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
 private fun DetailsScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: () -> Unit) {
     val summary by vm.summary.collectAsState()
     val attention by vm.attention.collectAsState()
@@ -238,6 +264,7 @@ private fun DetailsScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: () -> Un
                 OutlinedButton(onClick = vm::verify) { Text("Verify") }
                 OutlinedButton(onClick = { vm.exportLog { context.startActivity(it) } }) { Text("Export log") }
             }
+            RemoveBackupButton(onConfirm = vm::removeBackup)
         }
         item { Text("Files", style = MaterialTheme.typography.titleMedium) }
         items(FileState.entries) { state -> Text("$state: ${summary[state].files} (${bytes(summary[state].bytes)})") }

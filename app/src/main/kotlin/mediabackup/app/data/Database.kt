@@ -161,6 +161,9 @@ interface BackupDao {
     @Query("SELECT * FROM event ORDER BY id DESC LIMIT :limit")
     fun recentEventsFlow(limit: Int): Flow<List<EventEntity>>
 
+    @Query("DELETE FROM event")
+    fun deleteAllEvents()
+
     @Query("SELECT * FROM event ORDER BY id")
     fun allEvents(): List<EventEntity>
 

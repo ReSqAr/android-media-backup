@@ -132,6 +132,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.Main) { onDone() }
         }
 
+    /**
+     * Removes this backup from the phone: stops all work, aborts our own unfinished multipart
+     * uploads (best effort), forgets status, log and configuration. Never deletes an object.
+     */
+    fun removeBackup() =
+        work("Removing backup…") {
+            graph.scheduler.stopAll()
+            config.value?.let { current ->
+                val store = graph.objectStore(current)
+                graph.state.sessions(TARGET_ID).forEach { runCatching { store.abort(it.key, it.uploadId) } }
+            }
+            graph.state.reset(TARGET_ID)
+            dao.deleteAllEvents()
+            graph.status.notified = emptySet()
+            graph.config.clear()
+        }
+
     fun setPaused(paused: Boolean) {
         val current = config.value ?: return
         graph.config.save(current.copy(paused = paused))

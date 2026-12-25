@@ -139,6 +139,16 @@ class FakeObjectStore(private val clock: Clock) : ObjectStore {
     val overwritten = mutableListOf<Pair<String, String>>()
     private val faults = mutableListOf<Triple<String, FaultTiming, () -> Exception>>()
 
+    /** A bucket that answers success but misbehaves (the failure seen with other sync tools). */
+    enum class Lie { StoreNothing, StoreOtherBytes, ReturnWrongEtag }
+
+    private val lies = mutableListOf<Lie>()
+
+    /** The next `put` answers 200 with the right ETag, yet does [lie]. */
+    fun lieOnNextPut(lie: Lie) {
+        lies += lie
+    }
+
     /** The next call of `operation` fails with `error`, before or after its effect is applied. */
     fun failNext(operation: String, timing: FaultTiming = FaultTiming.Before, error: () -> Exception) {
         faults += Triple(operation, timing, error)
@@ -203,7 +213,25 @@ class FakeObjectStore(private val clock: Clock) : ObjectStore {
         call("put") {
             val bytes = bodyBytes(body)
             val etag = md5Hex(bytes)
-            store(key, Stored(bytes, nowSec(), etag))
+            when (lies.removeFirstOrNull()) {
+                Lie.StoreNothing -> {
+                    Unit
+                }
+
+                Lie.StoreOtherBytes -> {
+                    val other = bytes.copyOf().also { it[0] = (it[0] + 1).toByte() }
+                    store(key, Stored(other, nowSec(), md5Hex(other)))
+                }
+
+                Lie.ReturnWrongEtag -> {
+                    store(key, Stored(bytes, nowSec(), etag))
+                    return@call "0".repeat(32)
+                }
+
+                null -> {
+                    store(key, Stored(bytes, nowSec(), etag))
+                }
+            }
             etag
         }
 

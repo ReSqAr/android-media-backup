@@ -334,3 +334,20 @@ Small corrections taken autonomously (minimise surprise; design doc amended):
 - **Auth / location-access stops are retried by the next run** instead of
   waiting for a credential change; the attention state remains until a run
   succeeds. Simpler, and covers key rotation without UI coupling.
+
+## 2026-12-25: first phone run (test prefix)
+
+- Run: 1,324 files, 5.9 GiB in 54 min (≈1.9 MiB/s); location preserved byte-for-byte
+  (one file checked). 17 connection resets, all handled as Ambiguous/Transient; one
+  `JobCancellationException` logged as an error by mistake (fixed: rethrown).
+- User: "Only assume stuff is uploaded once you have the right response from the
+  bucket" (an earlier tool marked failed uploads as done).
+  Decision: Synced requires every ETag the bucket answers to equal what we computed
+  (PUT and parts: md5 of the body; Complete: md5(part md5s)-N) AND a HEAD showing the
+  same size and ETag. A HEAD ETag mismatch is BadDigest (re-upload, Failed after 3),
+  not Ambiguous, because the size/mtime check could adopt the wrong bytes. Before
+  this, verify compared size only.
+- User: need to remove a backup and run setup again (to move from the test prefix to
+  the real one). Decision: "Remove this backup" stops all work, aborts our own open
+  multipart uploads, forgets status, log and configuration. It never deletes objects.
+- User asked for a nicer UI via mockups first, and for less heat during the big upload.

@@ -212,6 +212,50 @@ class DrainerTest {
         assertEquals(0, store.pendingUploadCount)
     }
 
+    @Test
+    fun `a 200 is not proof - a put that stored nothing is found and repeated`() {
+        media.add("a.jpg", bytes(10), mtimeSec = 100)
+        clock.advanceSec(1_000)
+        store.lieOnNextPut(FakeObjectStore.Lie.StoreNothing)
+
+        val first = drain()
+
+        assertTrue(first is DrainResult.Drained || first is DrainResult.RetryAt, first.toString())
+        clock.advanceSec(3_600)
+        assertEquals(DrainResult.Drained, drain())
+        assertArrayEquals(media.bytesOf("a.jpg"), remoteBytes("a.jpg"))
+        assertEquals(2, store.calls.count { it == "put" })
+        assertEquals(FileState.Synced, stateOf("a.jpg"))
+    }
+
+    @Test
+    fun `different bytes in the bucket are never taken as backed up`() {
+        media.add("a.jpg", bytes(10), mtimeSec = 100)
+        clock.advanceSec(1_000)
+        store.lieOnNextPut(FakeObjectStore.Lie.StoreOtherBytes)
+
+        drain()
+        assertTrue(stateOf("a.jpg") != FileState.Synced)
+        clock.advanceSec(3_600)
+        drain()
+
+        assertArrayEquals(media.bytesOf("a.jpg"), remoteBytes("a.jpg"))
+        assertEquals(FileState.Synced, stateOf("a.jpg"))
+    }
+
+    @Test
+    fun `a wrong ETag in the answer means the upload is repeated`() {
+        media.add("a.jpg", bytes(10), mtimeSec = 100)
+        clock.advanceSec(1_000)
+        store.lieOnNextPut(FakeObjectStore.Lie.ReturnWrongEtag)
+
+        drain()
+        assertTrue(stateOf("a.jpg") != FileState.Synced)
+        clock.advanceSec(3_600)
+        assertEquals(DrainResult.Drained, drain())
+        assertEquals(FileState.Synced, stateOf("a.jpg"))
+    }
+
     private fun body(bytes: ByteArray): Body {
         val md5 =
             java.security.MessageDigest

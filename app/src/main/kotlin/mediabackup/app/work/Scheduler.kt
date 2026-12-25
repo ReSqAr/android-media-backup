@@ -76,6 +76,10 @@ class Scheduler(context: Context, private val config: ConfigStore) {
 
     fun stopDrains() = work.cancelUniqueWork(DRAIN)
 
+    fun stopAll() {
+        listOf(DRAIN, SCAN_TRIGGER, PERIODIC).forEach { work.cancelUniqueWork(it) }
+    }
+
     private fun gates(): Constraints =
         Constraints
             .Builder()

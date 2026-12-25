@@ -54,6 +54,12 @@ class ConfigStore(context: Context) {
 
     fun current(): Config? = state.value
 
+    /** Forgets the remote and target; setup starts from scratch. */
+    fun clear() {
+        prefs.edit(commit = true) { clear() }
+        state.value = null
+    }
+
     fun save(config: Config) {
         prefs.edit(commit = true) {
             putString("endpoint", config.endpoint)
