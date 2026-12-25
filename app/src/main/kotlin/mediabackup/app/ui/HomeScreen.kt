@@ -190,8 +190,16 @@ private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewMo
             return@Column
         }
         Text("Not in your bucket yet", color = Muted, fontSize = 15.sp)
-        Crossfade(status.missing.files, animationSpec = tween(200), label = "missing") { n ->
-            Text(count(n), fontSize = 56.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp)
+        // Full width with centred text: old and new number stay centred while they cross-fade.
+        Crossfade(status.missing.files, Modifier.fillMaxWidth(), animationSpec = tween(200), label = "missing") { n ->
+            Text(
+                count(n),
+                Modifier.fillMaxWidth(),
+                fontSize = 56.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-1.5).sp,
+                textAlign = TextAlign.Center,
+            )
         }
         Text("photos and videos · ${bytes(status.missing.bytes)}", color = Muted, fontSize = 15.sp)
         val (pill, icon) =
@@ -334,6 +342,7 @@ private fun Tile(
             .background(Color.White)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(value, fontSize = 22.sp, fontWeight = FontWeight.Medium, color = color)
         Text(label, color = Muted, fontSize = 13.sp)
