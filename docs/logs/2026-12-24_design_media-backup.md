@@ -488,8 +488,10 @@ filesystem-path access.
 Thin vertical slice first (steps 0–4 back up a real photo from the phone),
 then widen. Each step ends with `./gradlew check` green.
 
-Status: steps 0–3 done; the core already covers 5 (multipart, resume, orphan
-cleanup), 6 (archive) and 7 (classification, backoff, breaker, simulation).
+Status (2026-12-25): steps 0–11 implemented and green (`./gradlew check`);
+step 4's on-device parts (install on the phone, `connectedDebugAndroidTest`
+for the location test) are not yet run; step 12 is open. Deviations from this
+document are listed in `2026-12-25_post_media-backup.md`.
 
 ```
  0 ─> 1 ─┬─> 2 probe
