@@ -317,17 +317,27 @@ nothing can notify; the card shows it on the next app open.
 
 ### 8.1 Scheduling and foreground execution (Q4)
 
+Seeing a new photo and uploading it are two separate jobs. Scanning is cheap
+and runs right away, with no conditions. Draining waits for the gates. So a
+photo taken away from Wi-Fi shows up on the card at once as "waiting for
+Wi-Fi", and the OS starts the upload when Wi-Fi connects. Nothing polls.
+
 ```
- content-URI trigger (Images+Video) ─┐
- periodic, 6 h (+ daily reconcile)   ├─> enqueueUnique("drain-<target>", KEEP)
- "Sync now" (gates bypassed)         ┘          │
-                                                v
-                     DrainWorker: setForeground(dataSync) → core.drain(…)
+ 14:00  photo taken, mobile data
+        content-URI trigger ─> ScanWorker (no constraints, ~1 s)
+                               row Dirty, card: "3 to upload · waiting for Wi-Fi"
+                            └─> enqueueUnique("drain-<target>", KEEP, constraints = gates)
+                                OS holds the job
+ 19:30  home, Wi-Fi connects
+        OS starts DrainWorker ─> setForeground(dataSync) ─> core.drain(...) ─> Synced
 ```
 
 - The content-URI trigger work re-registers itself each time it fires.
-- Gates map to WorkManager constraints (unmetered, charging, battery not low)
-  for background runs; "Sync now" is enqueued without them (REPLACE).
+- A periodic worker (6 h) also runs a scan, enqueues a drain and runs the
+  daily full reconcile and the watchdog (§7.3).
+- Gates map to WorkManager constraints: network type, battery not low, and
+  optionally charging (off by default, so the upload starts when you get home,
+  not when you plug in). "Sync now" enqueues the drain without gates (REPLACE).
 - `ForegroundServiceStartNotAllowedException` → continue as a plain worker and
   record `ForegroundDenied`. WorkManager stop reason "timeout" → `DailyFgsLimit`.
 - Setup deep-links to the app's battery setting ("Unrestricted"); its absence
@@ -405,8 +415,10 @@ constraints.
 
 ### 10.1 Hetzner probe
 
-`:probe` CLI (env: endpoint, bucket, keys, scratch prefix) runs each
-assumption from §3.3 plus HEAD fields, ETag formats (single/multipart),
+`docs/probe/hetzner_probe.py` (Python/boto3, run by the user) and later the
+`:probe` CLI (our own client) run each assumption from §3.3. All writes are
+confined to a fresh `backup_test_<timestamp>_<random>/` prefix and removed
+afterwards; bucket settings are only read. Checks: plus HEAD fields, ETag formats (single/multipart),
 multipart `lastModified` (initiation vs completion), `Date` skew; writes a
 markdown report to `docs/probe/`. Runs green against MinIO in tests; run once
 against Hetzner from a machine that can reach it (this session's network
@@ -467,7 +479,7 @@ then widen. Each step ends with `./gradlew check` green.
 
 0. Gradle skeleton: `:core`, `:s3`, `:probe`, `:app`; Kotlin, Spotless/ktlint, `check` task.
 1. `:s3`: SigV4, PUT/HEAD/list, test vectors, MinIO tests.
-2. `:probe` + run against Hetzner (user) → report; revisit §3.3 if anything fails.
+2. Hetzner probe: `docs/probe/hetzner_probe.py` (Python, all writes confined to a fresh `backup_test_<ts>_<rand>/` prefix), run by the user → report; revisit §3.3 if anything fails. `:probe` (Kotlin) later reruns the same checks with our own client.
 3. `:core` slice: model, key mapping, sync rule, state machine, drain with single PUT only, fakes, workbench.
 4. `:app` slice: MediaStore adapter (requireOriginal), Room store, DrainWorker with FGS, "Sync now", minimal card, **location instrumented test**; install on phone.
 5. Multipart: sessions, resume, pre-Complete re-stat, orphan cleanup.

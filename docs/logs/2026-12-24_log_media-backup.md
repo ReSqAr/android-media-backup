@@ -259,3 +259,24 @@ bandwidth limits, per-target schedules, Play Store release work.
 breaker 5 failures / 15 min; dirty resolution by HEAD vs listing at 200;
 orphan abort after 7 days; target created paused during setup; destructive
 migrations for cache tables; Hetzner probe as implementation step 2.
+
+---
+
+## 2026-12-25 — Sign-off round 1 comments
+
+1. **Probe must not endanger the bucket.** The user runs Python against it.
+   → `docs/probe/hetzner_probe.py`: every write goes through a guard that
+   refuses keys outside a fresh `backup_test_<UTC ts>_<random>/` prefix;
+   bucket config is only read; cleanup deletes only keys this run created.
+   Checked against a local moto S3 server: a pre-existing key outside the
+   prefix was untouched and the prefix was empty afterwards (moto does not
+   enforce Content-MD5 / If-Match, so those rows say FAIL there, as expected).
+2. **Photos are mostly taken away from Wi-Fi.** §8.1 tied scanning to the gated
+   drain, so new photos would stay invisible until Wi-Fi. → Scanning is now a
+   separate, unconstrained job; only the drain waits for the gates; the OS
+   starts it when Wi-Fi connects. Charging gate off by default.
+   Open follow-up: mobile-data policy (Q8).
+
+---
+
+## Q8 — What may upload over mobile data? (asked, open)
