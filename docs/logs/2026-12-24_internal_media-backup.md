@@ -16,13 +16,13 @@ The app is a **one-way reconciler**, like a Kubernetes controller or
 ```
 
 Consequences I expect to carry through the design:
-- Draft 0's "three loops" become **phases of one reconcile pass**, not three
-  independently scheduled loops. Every pass is idempotent; a crash anywhere just
-  means "run the pass again". The only state worth persisting across passes is
-  in-flight multipart progress (an optimisation) and failure/backoff bookkeeping.
-- Listing the whole prefix every pass is cheap (1000 keys/request; 100k files
-  ≈ 100 requests; Hetzner has no per-request fee ●●○), so we need no "uploaded"
-  table at all. This makes "DB is a cache" literally true.
+- After Q3: the DB holds a **per-file state table** = materialised view of the
+  last reconcile (Dirty / Pending / Uploading / Synced / Failed). Remote stays
+  the truth; `Synced` only means "matched when last checked". Incremental work
+  (new photo → Dirty → check → upload) avoids a full listing; a periodic full
+  reconcile re-derives everything and catches drift.
+- Listing the whole prefix is cheap (1000 keys/request; 20k files ≈ 20
+  requests), so full reconcile can run daily and on DB rebuild.
 - The core (scan → list → diff → execute) is pure JVM. Android is a shell:
   MediaStore adapter, permissions, scheduling/gates, foreground execution, UI, secrets.
 
@@ -39,7 +39,7 @@ tests · sideloaded APK · no encryption, no hashing in v1.
 | --- | --- | --- | --- |
 | ~~Q1~~ | Source model → **A, MediaStore** (settled) | recommended C | **miss** — predicted C. Signal: prefer platform-native/conventional paths over clever shortcuts; I'll weight that in later predictions (e.g. Q4 SDK vs own client now ●○○). |
 | ~~Q2~~ | Workload → Camera only, 20k / 80 GB, already synced under a prefix, same-day; **location must be lossless; Play Store eventually** | — | mostly hit; missed the Play Store goal and the strength of the location requirement. Signal: data integrity > speed/simplicity; treat Play policy as a filter on every choice. |
-| Q3 | Execution model: one reconcile pass per run vs three loops | One pass | agree ●●● |
+| ~~Q3~~ | Execution model → **persistent per-file queue** (UX: instant counts; dirty marking) | stateless pass | **miss**. Signal: UX responsiveness and explicit per-file state outweigh minimal state. Reframed as materialised view + state machine (Q3b), predicted agree ●●○ |
 | Q4 | S3 client: AWS SDK for Kotlin vs own minimal client on OkHttp | Own client (~6 operations, SigV4) | agree ●●○ |
 | Q5 | Hetzner probe as an allowed pre-sign-off spike | Yes, tiny CLI/test against a throwaway bucket | yes ●●○ |
 | Q6 | Background execution (incl. stretch: foreground "accelerate" mode, likely a user-initiated data-transfer job / visible FGS): WorkManager long-running (dataSync FGS) vs user-initiated data-transfer jobs | WorkManager FGS, resume-first | agree ●●○ |

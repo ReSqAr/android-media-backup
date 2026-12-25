@@ -98,4 +98,27 @@ B (SAF) — slow per-file IPC, no change signal, no advantage over A for media.
 
 ---
 
-## Q3 — Execution model: one idempotent reconcile pass vs three loops (asked, open)
+## Q3 — Execution model: one idempotent reconcile pass vs three loops
+
+Recommendation was a stateless reconcile pass (no persisted queue).
+
+**Answer: a "smart-ish" persistent upload queue.** Motivation:
+- UX: S3Drive's media uploader shows "0 of 0" for 30–60 s, then jumps. The app
+  must show meaningful state immediately.
+- Per-file *dirty* state in the DB: a file can be marked "needs to be checked
+  before trying to upload it again".
+
+**Reframing (proposed, awaiting confirmation as Q3b).** Both needs are met by
+persisting a per-file state table, i.e. a *materialised view* of the last
+reconcile, updated incrementally, while keeping draft 0's invariant that the
+remote is the truth and the DB is rebuildable:
+- `Synced` means "matched the remote when we last looked", never "is uploaded".
+- `Dirty` = unknown; must be checked against the remote before any upload.
+- UI counts are `GROUP BY state` over this table → instant, then refined as
+  the scan and listing stream in.
+- A periodic full reconcile (and DB rebuild) re-derives everything from
+  MediaStore + listing.
+
+---
+
+## Q3b — Per-file state machine for the queue (asked, open)
