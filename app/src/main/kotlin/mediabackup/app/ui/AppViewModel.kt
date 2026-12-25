@@ -1,0 +1,213 @@
+/*
+ * UI state and actions. All numbers come from Room flows over the status table,
+ * so the card renders instantly from the last known state (Q3); `busy` marks
+ * work in progress ("checking…").
+ *
+ * Setup ends in a *paused* target plus a preview reconcile (scan + listing, no
+ * uploads): the card then shows how many files are already in the bucket under
+ * the chosen prefix, which is where a wrong prefix becomes visible (design §8.3).
+ */
+package mediabackup.app.ui
+
+import android.app.Application
+import android.content.Intent
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import mediabackup.app.data.Config
+import mediabackup.app.data.ConfigStore
+import mediabackup.app.data.EventEntity
+import mediabackup.app.data.FileEntity
+import mediabackup.app.data.TARGET_ID
+import mediabackup.app.data.toCore
+import mediabackup.app.graph
+import mediabackup.app.work.Scheduler
+import mediabackup.app.work.Watchdog
+import mediabackup.core.Attention
+import mediabackup.core.FileEvent
+import mediabackup.core.FileState
+import mediabackup.core.Mode
+import mediabackup.core.Summary
+import mediabackup.core.Tally
+import mediabackup.core.TargetMeta
+import mediabackup.core.next
+import java.io.File
+import java.time.Instant
+
+data class SetupForm(
+    val endpoint: String = "https://nbg1.your-objectstorage.com",
+    val region: String = "nbg1",
+    val bucket: String = "",
+    val accessKeyId: String = "",
+    val secret: String = "",
+    val prefix: String = "",
+    val requireCharging: Boolean = false,
+)
+
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    private val graph = application.graph
+    private val dao = graph.db.dao()
+    private val refresh = MutableStateFlow(0)
+
+    val busy = MutableStateFlow<String?>(null)
+    val message = MutableStateFlow<String?>(null)
+
+    val config: StateFlow<Config?> = graph.config.config
+
+    val summary: StateFlow<Summary> =
+        dao
+            .talliesFlow(TARGET_ID)
+            .map { rows -> Summary(rows.associate { FileState.valueOf(it.state) to Tally(it.files, it.bytes) }) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, Summary(emptyMap()))
+
+    val meta: StateFlow<TargetMeta> =
+        dao
+            .metaFlow(TARGET_ID)
+            .map { it?.toCore() ?: TargetMeta(TARGET_ID) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, TargetMeta(TARGET_ID))
+
+    val attention: StateFlow<List<Attention>> =
+        combine(config, summary, meta, refresh) { config, _, _, _ ->
+            config?.let { withContext(Dispatchers.IO) { Watchdog.attentionFor(getApplication(), it) } }.orEmpty()
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val files: StateFlow<List<FileEntity>> =
+        dao.attentionFilesFlow(TARGET_ID).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val events: StateFlow<List<EventEntity>> =
+        dao.recentEventsFlow(200).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val draining: StateFlow<Boolean> =
+        WorkManager
+            .getInstance(application)
+            .getWorkInfosForUniqueWorkFlow(Scheduler.DRAIN)
+            .map { infos -> infos.any { it.state == WorkInfo.State.RUNNING } }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun onResume() {
+        refresh.value++
+        if (config.value?.paused == false) {
+            graph.scheduler.armContentTrigger()
+            graph.scheduler.schedulePeriodic()
+        }
+        viewModelScope.launch(Dispatchers.IO) { Watchdog.check(getApplication()) }
+    }
+
+    fun formFromConfig(): SetupForm =
+        config.value?.let {
+            SetupForm(it.endpoint, it.region, it.bucket, it.accessKeyId, "", it.prefix, it.requireCharging)
+        } ?: SetupForm()
+
+    fun testConnection(form: SetupForm) =
+        work("Testing connection…") {
+            val store = graph.objectStore(toConfig(form, paused = true))
+            store.list(form.prefix).take(1).toList()
+            message.value = "Connection works."
+        }
+
+    /** Saves the setup paused and runs the preview reconcile. A changed prefix forgets all cached state. */
+    fun saveSetup(form: SetupForm, onDone: () -> Unit) =
+        work("Comparing your photos with the bucket…") {
+            val old = config.value
+            val new = toConfig(form, paused = true)
+            graph.scheduler.stopDrains()
+            if (old == null || old.prefix != new.prefix || old.bucket != new.bucket || old.endpoint != new.endpoint) {
+                graph.state.reset(TARGET_ID)
+            }
+            graph.config.save(new)
+            val drainer = graph.drainer(new)
+            drainer.scan(new.target)
+            drainer.reconcileByListing(new.target)
+            withContext(Dispatchers.Main) { onDone() }
+        }
+
+    fun setPaused(paused: Boolean) {
+        val current = config.value ?: return
+        graph.config.save(current.copy(paused = paused))
+        if (paused) graph.scheduler.stopDrains() else graph.scheduler.start()
+    }
+
+    fun backUpNow() {
+        if (config.value?.paused == true) setPaused(false)
+        graph.scheduler.drain(Mode.BackUpNow)
+    }
+
+    fun isMetered() = graph.conditions.isMetered()
+
+    fun verify() =
+        work("Verifying against the bucket…") {
+            graph.state.putMeta(graph.state.meta(TARGET_ID).copy(lastFullReconcileMs = 0))
+            graph.scheduler.drain(Mode.BackUpNow)
+        }
+
+    fun retry(file: FileEntity) =
+        work(null) { graph.state.put(next(file.toCore(), FileEvent.ManualRetry)) }
+
+    fun exportLog(onReady: (Intent) -> Unit) =
+        work("Exporting log…") {
+            val dir = File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
+            val file = File(dir, "media-backup-log.txt")
+            file.printWriter().use { out ->
+                dao.allEvents().forEach {
+                    out.println(
+                        "${Instant.ofEpochMilli(it.ts)} ${it.level} ${it.kind} ${it.message}",
+                    )
+                }
+            }
+            val uri =
+                FileProvider.getUriForFile(
+                    getApplication(),
+                    "${getApplication<Application>().packageName}.files",
+                    file,
+                )
+            val share =
+                Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            withContext(Dispatchers.Main) { onReady(Intent.createChooser(share, "Export log")) }
+        }
+
+    private fun toConfig(form: SetupForm, paused: Boolean): Config {
+        val old = config.value
+        val secret =
+            if (form.secret.isNotEmpty()) graph.secrets.encrypt(form.secret) else old?.secretCiphertext.orEmpty()
+        return Config(
+            endpoint = form.endpoint.trim(),
+            region = form.region.trim(),
+            bucket = form.bucket.trim(),
+            accessKeyId = form.accessKeyId.trim(),
+            secretCiphertext = secret,
+            folder = ConfigStore.DEFAULT_FOLDER,
+            prefix = form.prefix,
+            requireCharging = form.requireCharging,
+            paused = paused,
+            setupAtMs = old?.setupAtMs ?: System.currentTimeMillis(),
+        )
+    }
+
+    private fun work(label: String?, block: suspend () -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            busy.value = label
+            try {
+                block()
+            } catch (e: Exception) {
+                message.value = "${e.javaClass.simpleName}: ${e.message}"
+            } finally {
+                busy.value = null
+                refresh.value++
+            }
+        }
+    }
+}
