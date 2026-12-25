@@ -294,3 +294,16 @@ network it shows a confirmation sheet with the item count and size
 Probe: the user's macOS Python lacks the `ssl` module, so pip cannot install
 boto3. The script now has PEP 723 inline metadata (`uv run hetzner_probe.py`)
 and documents the `/usr/bin/python3` venv alternative.
+
+---
+
+## 2026-12-25 — Hetzner probe results
+
+Report: `docs/probe/2026-12-25_hetzner_report.md`. All design assumptions hold
+(`Content-MD5` enforced on PUT and UploadPart; ListMultipartUploads/Abort;
+CopyObject If-Match; clock skew 0.8 s). Two surprises folded into the design:
+listing `LastModified` has ms precision while HEAD has seconds (→ truncate to
+seconds, use ETag as identity), and a vanished multipart upload is reported as
+`NoSuchKey` (→ treated like `NoSuchUpload`). The AWS SDK's default CRC
+checksums are accepted, which weakens one Q5 argument; Q5 stands on
+`Content-MD5` and control.

@@ -70,8 +70,8 @@ them (several targets, Play policy constraints are respected now).
 
 ### 3.1 Current state
 
-Empty repository. Draft 0 exists. Hetzner's S3 compatibility is unverified
-beyond its docs (GetObjectAttributes unsupported; CopyObject within one bucket).
+Empty repository. Draft 0 exists. Hetzner's S3 behaviour has been probed
+(§3.3); everything the design relies on holds.
 
 ### 3.2 Constraints
 
@@ -84,14 +84,20 @@ beyond its docs (GetObjectAttributes unsupported; CopyObject within one bucket).
   caps `dataSync` at ~6 h / 24 h.
 - Bucket is shared with lots of other data → no bucket-wide settings.
 
-### 3.3 Assumptions (to be confirmed by the probe, §10.1)
+### 3.3 Backend facts (confirmed by the probe, 2026-12-25)
 
-| Assumption | If false |
+Report: `docs/probe/2026-12-25_hetzner_report.md`.
+
+| Fact | Used by |
 | --- | --- |
-| Hetzner rejects a wrong `Content-MD5` with `BadDigest` | integrity relies on TLS + post-upload size check only; consider `x-amz-checksum-*` |
-| ListMultipartUploads + AbortMultipartUpload work | orphan cleanup only covers uploadIds we have in the DB |
-| CopyObject honours `x-amz-copy-source-if-match` | archive copy without the precondition (small race, §6.4) |
-| Phone and server clocks agree within 2 min | clock-skew attention state (§7.3) |
+| Wrong `Content-MD5` → `BadDigest`, object not created (PUT and UploadPart) | integrity, §6.3 |
+| ListMultipartUploads + AbortMultipartUpload work | orphan cleanup, §6.5 |
+| CopyObject honours `x-amz-copy-source-if-match` (else `PreconditionFailed`) | archive, §6.4 |
+| Clock skew phone ↔ server < 1 s | sync-rule tolerance, §5.4 |
+| Multipart `LastModified` = completion time | sync rule (safe either way) |
+| `LastModified`: listing in ms, HEAD in s | **truncate to seconds; ETag is identity** |
+| Vanished upload → `NoSuchKey` (not `NoSuchUpload`) | `:s3` maps both to `NoSuchUpload` |
+| Single-part ETag = MD5; multipart = `md5(part md5s)-N` | future deep verify |
 
 ## 4. Architecture
 
@@ -483,7 +489,7 @@ then widen. Each step ends with `./gradlew check` green.
 
 0. Gradle skeleton: `:core`, `:s3`, `:probe`, `:app`; Kotlin, Spotless/ktlint, `check` task.
 1. `:s3`: SigV4, PUT/HEAD/list, test vectors, MinIO tests.
-2. Hetzner probe: `docs/probe/hetzner_probe.py` (Python, all writes confined to a fresh `backup_test_<ts>_<rand>/` prefix), run by the user → report; revisit §3.3 if anything fails. `:probe` (Kotlin) later reruns the same checks with our own client.
+2. ~~Hetzner probe (Python)~~ done 2026-12-25, see §3.3. `:probe` (Kotlin) reruns the same checks with our own client against MinIO and, by the user, Hetzner.
 3. `:core` slice: model, key mapping, sync rule, state machine, drain with single PUT only, fakes, workbench.
 4. `:app` slice: MediaStore adapter (requireOriginal), Room store, DrainWorker with FGS, "Back up now", minimal card, **location instrumented test**; install on phone.
 5. Multipart: sessions, resume, pre-Complete re-stat, orphan cleanup.
