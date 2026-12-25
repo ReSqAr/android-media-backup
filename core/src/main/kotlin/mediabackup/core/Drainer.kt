@@ -120,12 +120,20 @@ class Drainer(
             }
             rescanned = false
             state.put(next(record, FileEvent.Picked))
+            val startedMs = clock.nowMs()
             val outcome = uploader.upload(target, record, stopReason)
             state.put(next(record, FileEvent.Finished(outcome, clock.nowMs(), random())))
             log(target, record, outcome)
             when (outcome) {
                 is UploadOutcome.Uploaded -> {
-                    updateMeta(target) { it.copy(consecutiveTransientFailures = 0) }
+                    val now = clock.nowMs()
+                    updateMeta(target) {
+                        it.copy(
+                            consecutiveTransientFailures = 0,
+                            uploadBytesPerSec = updatedRate(it.uploadBytesPerSec, record.size, now - startedMs),
+                            lastUploadMs = now,
+                        )
+                    }
                 }
 
                 is UploadOutcome.Transient -> {

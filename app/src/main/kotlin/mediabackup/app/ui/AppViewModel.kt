@@ -35,13 +35,22 @@ import mediabackup.app.graph
 import mediabackup.app.work.Scheduler
 import mediabackup.app.work.Watchdog
 import mediabackup.core.Attention
+import mediabackup.core.Comparison
+import mediabackup.core.ConnectionResult
+import mediabackup.core.FailureKind
 import mediabackup.core.FileEvent
+import mediabackup.core.FileRecord
 import mediabackup.core.FileState
+import mediabackup.core.HomeStatus
 import mediabackup.core.Mode
 import mediabackup.core.Summary
 import mediabackup.core.Tally
 import mediabackup.core.TargetMeta
+import mediabackup.core.checkConnection
+import mediabackup.core.homeStatus
 import mediabackup.core.next
+import mediabackup.core.regionFromEndpoint
+import mediabackup.core.retryAll
 import java.io.File
 import java.time.Instant
 
@@ -95,6 +104,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .map { infos -> infos.any { it.state == WorkInfo.State.RUNNING } }
             .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /** The home screen's one status (missing count, complete, waiting, needs you). */
+    val home: StateFlow<HomeStatus> =
+        combine(summary, attention, meta, draining) { summary, attention, meta, draining ->
+            homeStatus(summary, attention, meta, draining)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeStatus.Queued(Tally()))
+
+    /** Failed files for their own page; [failedKinds] feeds the filter chips. */
+    val failed: StateFlow<List<FileRecord>> =
+        dao
+            .failedFlow(TARGET_ID)
+            .map { rows -> rows.map { it.toCore() } }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val failedKinds: StateFlow<Map<FailureKind, Int>> =
+        failed
+            .map { files -> files.groupingBy { it.failureKind ?: FailureKind.Unreadable }.eachCount() }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    fun retryFailed(kind: FailureKind? = null) =
+        work(null) {
+            val count = retryAll(graph.state, TARGET_ID, kind)
+            if (count > 0) graph.scheduler.drain(Mode.Background)
+        }
+
+    // Setup: each step's result is kept here so the screens are plain renderings of it.
+    val connection = MutableStateFlow<ConnectionResult?>(null)
+    val folders = MutableStateFlow<List<String>>(emptyList())
+    val comparison = MutableStateFlow<Comparison?>(null)
+
+    /** Step 1: one listing and the server clock. Region is derived from well-known endpoints. */
+    fun connect(form: SetupForm) =
+        work("Connecting…") {
+            val result = checkConnection(graph.objectStore(toConfig(form, paused = true)), graph.clock)
+            connection.value = result
+            folders.value = (result as? ConnectionResult.Connected)?.folders.orEmpty()
+        }
+
+    /** Step 2: browse into a folder of the bucket. */
+    fun browse(form: SetupForm, parent: String) =
+        work(null) { folders.value = graph.objectStore(toConfig(form, paused = true)).listFolders(parent) }
+
+    fun regionFor(endpoint: String) = regionFromEndpoint(endpoint)
+
     fun onResume() {
         refresh.value++
         if (config.value?.paused == false) {
@@ -129,6 +181,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val drainer = graph.drainer(new)
             drainer.scan(new.target)
             drainer.reconcileByListing(new.target)
+            comparison.value = Comparison.of(graph.state.files(TARGET_ID))
             withContext(Dispatchers.Main) { onDone() }
         }
 
@@ -202,7 +255,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (form.secret.isNotEmpty()) graph.secrets.encrypt(form.secret) else old?.secretCiphertext.orEmpty()
         return Config(
             endpoint = form.endpoint.trim(),
-            region = form.region.trim(),
+            region = form.region.trim().ifEmpty { regionFromEndpoint(form.endpoint) ?: "us-east-1" },
             bucket = form.bucket.trim(),
             accessKeyId = form.accessKeyId.trim(),
             secretCiphertext = secret,

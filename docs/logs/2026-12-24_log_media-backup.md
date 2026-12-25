@@ -351,3 +351,23 @@ Small corrections taken autonomously (minimise surprise; design doc amended):
   the real one). Decision: "Remove this backup" stops all work, aborts our own open
   multipart uploads, forgets status, log and configuration. It never deletes objects.
 - User asked for a nicer UI via mockups first, and for less heat during the big upload.
+
+## 2026-12-25: mockups rev 2 and onboarding logic
+
+- **Home shows what is missing, not a percentage.** At 20k files a percentage sits at 99 % for
+  hours. `homeStatus` derives one of Complete / Uploading(missing, eta) / Waiting / Paused /
+  Queued / NeedsYou from the tallies; zero missing is the green tick. (user comment on the mockup)
+- **ETA from a measured rate.** EWMA (α 0.2) of bytes / wall time per upload, HEAD included, kept
+  in `TargetMeta`; unknown until the first upload rather than guessed.
+- **Failed files get their own page** with a reason per file (`FailureKind`: Unreadable,
+  Rejected, NameTooLong, stored on the record, cleared whenever it leaves Failed) and
+  `retryAll(kind?)`. A thousand failed files must not push settings off screen. (user comment)
+- **Room migration 1→2** instead of destructive: an app update must not cost a full re-check.
+- **Setup is four checked steps:** connect (one list + server clock: Unreachable / Credentials /
+  BucketNotFound / ClockSkew), folder (browse the bucket's own folders via `delimiter=/`; input
+  normalised: no leading `/`, single `/`, trailing `/`, NFC, no `.`/`..`), permissions, and a
+  comparison (already there / to upload / different → archived) before anything is uploaded.
+  Region is derived from Hetzner and AWS endpoints, so it is not asked.
+- **Not doing:** our own thumbnails (only the system's cached ones), a "photos only" mobile-data
+  option. **Parallel uploads:** deferred; the phone run was link-bound (big files and photos both
+  ~1.9 MiB/s). Revisit with two concurrent uploads, measured, if a faster uplink shows headroom.

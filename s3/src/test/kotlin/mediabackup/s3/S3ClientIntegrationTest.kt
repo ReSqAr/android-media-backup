@@ -2,6 +2,8 @@ package mediabackup.s3
 
 import mediabackup.core.Body
 import mediabackup.core.CompletedPart
+import mediabackup.core.ConnectionProblem
+import mediabackup.core.ConnectionResult
 import mediabackup.core.DrainResult
 import mediabackup.core.Drainer
 import mediabackup.core.FakeClock
@@ -12,6 +14,7 @@ import mediabackup.core.Mode
 import mediabackup.core.RecordingEvents
 import mediabackup.core.StoreException
 import mediabackup.core.Target
+import mediabackup.core.checkConnection
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -146,6 +149,30 @@ class S3ClientIntegrationTest {
         assertTrue(abs(client.serverTimeMs() - System.currentTimeMillis()) < 60_000)
         val wrong = S3Client(config.copy(credentials = Credentials("testkey", "wrong")))
         assertThrows<StoreException.Auth> { wrong.head("anything") ?: wrong.list("").count() }
+    }
+
+    @Test
+    fun `setup checks - folders, a missing bucket and the connection check`() {
+        listOf(
+            "fold/a/x.jpg",
+            "fold/a/y.jpg",
+            "fold/b/z.jpg",
+            "fold/top.jpg",
+        ).forEach { client.put(it, body(ByteArray(3))) }
+        assertEquals(listOf("fold/a/", "fold/b/"), client.listFolders("fold/"))
+        assertTrue("fold/" in client.listFolders(""))
+
+        val missing = S3Client(config.copy(bucket = "no-such-bucket-${UUID.randomUUID().toString().take(8)}"))
+        assertThrows<StoreException.NoSuchBucket> { missing.listFolders("") }
+
+        val clock = FakeClock(System.currentTimeMillis())
+        assertTrue(checkConnection(client, clock) is ConnectionResult.Connected)
+        assertEquals(
+            ConnectionProblem.BucketNotFound,
+            (checkConnection(missing, clock) as ConnectionResult.Problem).kind,
+        )
+        val wrong = S3Client(config.copy(credentials = Credentials("testkey", "wrong")))
+        assertEquals(ConnectionProblem.Credentials, (checkConnection(wrong, clock) as ConnectionResult.Problem).kind)
     }
 
     @Test

@@ -51,6 +51,8 @@ data class FileRecord(
     val badDigests: Int = 0,
     val nextAttemptAtMs: Long = 0,
     val lastError: String? = null,
+    /** Why the file is [FileState.Failed]; null in every other state. */
+    val failureKind: FailureKind? = null,
 ) {
     fun sameContentAs(local: LocalFile): Boolean = size == local.size && mtimeSec == local.mtimeSec
 }
@@ -66,6 +68,9 @@ data class TargetMeta(
     val authFailed: Boolean = false,
     val locationAccessDenied: Boolean = false,
     val clockSkewSec: Long = 0,
+    /** Measured upload rate, see [updatedRate]; 0 until the first upload. */
+    val uploadBytesPerSec: Long = 0,
+    val lastUploadMs: Long = 0,
 )
 
 /** In-flight multipart upload of one file, so a later run can resume it. */

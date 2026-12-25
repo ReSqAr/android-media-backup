@@ -7,7 +7,7 @@ import java.util.Locale
 
 fun Attention.describe(): String =
     when (this) {
-        Attention.Credentials -> "The bucket rejected the access key. Check the credentials."
+        Attention.Credentials -> "The bucket rejected the access key or doesn't exist. Check the setup."
         is Attention.PermissionMissing -> "Permission needed: ${which.joinToString()}. Nothing is uploaded without it."
         is Attention.ClockSkew -> "The phone's clock is off by $seconds s. Check date and time settings."
         Attention.BatteryRestricted -> "Battery usage is restricted. Set it to \"Unrestricted\" so backups can run."

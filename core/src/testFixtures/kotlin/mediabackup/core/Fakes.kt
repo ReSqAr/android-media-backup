@@ -209,6 +209,18 @@ class FakeObjectStore(private val clock: Clock) : ObjectStore {
                 }
         }.asSequence()
 
+    override fun listFolders(prefix: String) =
+        call("listFolders") {
+            objects.keys
+                .filter { it.startsWith(prefix) }
+                .mapNotNull { key ->
+                    key.substring(prefix.length).indexOf('/').takeIf { it >= 0 }?.let {
+                        prefix +
+                            key.substring(prefix.length, prefix.length + it + 1)
+                    }
+                }.distinct()
+        }
+
     override fun put(key: String, body: Body) =
         call("put") {
             val bytes = bodyBytes(body)

@@ -39,6 +39,9 @@ interface ObjectStore {
 
     fun list(prefix: String): Sequence<RemoteObject>
 
+    /** The "folders" directly under [prefix] (common prefixes for delimiter `/`), each ending in `/`. */
+    fun listFolders(prefix: String): List<String>
+
     fun put(key: String, body: Body): String
 
     fun createMultipart(key: String): String
@@ -65,7 +68,10 @@ sealed class StoreException(message: String, cause: Throwable? = null) : Excepti
     /** 5xx, 429, SlowDown: the request did not take effect. */
     class Server(message: String) : StoreException(message)
 
-    class Auth(message: String) : StoreException(message)
+    open class Auth(message: String) : StoreException(message)
+
+    /** The bucket does not exist; handled like [Auth] (nothing works until setup changes). */
+    class NoSuchBucket(message: String) : Auth(message)
 
     class BadDigest(message: String) : StoreException(message)
 

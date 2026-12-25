@@ -73,6 +73,9 @@ fun newRecord(targetId: Long, local: LocalFile): FileRecord =
     FileRecord(targetId, local.relPath, local.mediaId, local.size, local.mtimeSec, FileState.Dirty)
 
 fun next(record: FileRecord, event: FileEvent): FileRecord =
+    step(record, event).let { if (it.state == FileState.Failed) it else it.copy(failureKind = null) }
+
+private fun step(record: FileRecord, event: FileEvent): FileRecord =
     when (event) {
         is FileEvent.Scanned -> {
             onScanned(record, event.local)
@@ -96,7 +99,7 @@ fun next(record: FileRecord, event: FileEvent): FileRecord =
 
         FileEvent.ManualRetry -> {
             if (record.state == FileState.Failed) {
-                record.copy(state = FileState.Dirty, attempts = 0, badDigests = 0)
+                record.copy(state = FileState.Dirty, attempts = 0, badDigests = 0, failureKind = null)
             } else {
                 record
             }
@@ -179,18 +182,23 @@ private fun onFinished(record: FileRecord, event: FileEvent.Finished): FileRecor
 
         is UploadOutcome.BadDigest -> {
             if (record.badDigests + 1 >= BAD_DIGEST_LIMIT) {
-                record.copy(state = FileState.Failed, badDigests = record.badDigests + 1, lastError = outcome.reason)
+                record.copy(
+                    state = FileState.Failed,
+                    badDigests = record.badDigests + 1,
+                    lastError = outcome.reason,
+                    failureKind = FailureKind.Rejected,
+                )
             } else {
                 retryLater(record.copy(badDigests = record.badDigests + 1), outcome.reason, event)
             }
         }
 
         is UploadOutcome.Unreadable -> {
-            record.copy(state = FileState.Failed, lastError = outcome.reason)
+            record.copy(state = FileState.Failed, lastError = outcome.reason, failureKind = FailureKind.Unreadable)
         }
 
         is UploadOutcome.KeyInvalid -> {
-            record.copy(state = FileState.Failed, lastError = outcome.reason)
+            record.copy(state = FileState.Failed, lastError = outcome.reason, failureKind = FailureKind.NameTooLong)
         }
 
         is UploadOutcome.Blocked -> {

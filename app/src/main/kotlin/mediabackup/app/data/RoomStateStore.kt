@@ -6,6 +6,7 @@ package mediabackup.app.data
 
 import mediabackup.core.CompletedPart
 import mediabackup.core.EventSink
+import mediabackup.core.FailureKind
 import mediabackup.core.FileRecord
 import mediabackup.core.FileState
 import mediabackup.core.Level
@@ -102,6 +103,7 @@ fun FileEntity.toCore() =
         badDigests = badDigests,
         nextAttemptAtMs = nextAttemptAtMs,
         lastError = lastError,
+        failureKind = failureKind?.let { FailureKind.valueOf(it) },
     )
 
 fun FileRecord.toEntity() =
@@ -120,6 +122,7 @@ fun FileRecord.toEntity() =
         badDigests = badDigests,
         nextAttemptAtMs = nextAttemptAtMs,
         lastError = lastError,
+        failureKind = failureKind?.name,
     )
 
 private fun SessionEntity.toCore(parts: List<PartEntity>) =
@@ -149,6 +152,8 @@ fun MetaEntity.toCore() =
         authFailed,
         locationAccessDenied,
         clockSkewSec,
+        uploadBytesPerSec,
+        lastUploadMs,
     )
 
 private fun TargetMeta.toEntity() =
@@ -162,4 +167,6 @@ private fun TargetMeta.toEntity() =
         authFailed,
         locationAccessDenied,
         clockSkewSec,
+        uploadBytesPerSec,
+        lastUploadMs,
     )

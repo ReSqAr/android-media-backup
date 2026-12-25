@@ -9,6 +9,7 @@
 package mediabackup.app.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -20,6 +21,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(
@@ -42,6 +45,7 @@ data class FileEntity(
     val badDigests: Int,
     val nextAttemptAtMs: Long,
     val lastError: String?,
+    val failureKind: String? = null,
 )
 
 @Entity(tableName = "upload_session", primaryKeys = ["targetId", "relPath"])
@@ -70,6 +74,8 @@ data class MetaEntity(
     val authFailed: Boolean,
     val locationAccessDenied: Boolean,
     val clockSkewSec: Long,
+    @ColumnInfo(defaultValue = "0") val uploadBytesPerSec: Long = 0,
+    @ColumnInfo(defaultValue = "0") val lastUploadMs: Long = 0,
 )
 
 @Entity(tableName = "event", indices = [Index("ts")])
@@ -152,6 +158,9 @@ interface BackupDao {
     )
     fun talliesFlow(targetId: Long): Flow<List<StateTally>>
 
+    @Query("SELECT * FROM file WHERE targetId = :targetId AND state = 'Failed' ORDER BY mtimeSec DESC")
+    fun failedFlow(targetId: Long): Flow<List<FileEntity>>
+
     @Query("SELECT * FROM file WHERE targetId = :targetId AND state IN ('Uploading', 'Failed') ORDER BY mtimeSec DESC")
     fun attentionFilesFlow(targetId: Long): Flow<List<FileEntity>>
 
@@ -173,16 +182,27 @@ interface BackupDao {
 
 @Database(
     entities = [FileEntity::class, SessionEntity::class, PartEntity::class, MetaEntity::class, EventEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class BackupDatabase : RoomDatabase() {
     abstract fun dao(): BackupDao
 
     companion object {
+        /** 0.1.1 → 0.2: keep every row (a dropped table would cost a full re-check of the bucket). */
+        val MIGRATION_1_2 =
+            object : Migration(1, 2) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE file ADD COLUMN failureKind TEXT")
+                    db.execSQL("ALTER TABLE target_meta ADD COLUMN uploadBytesPerSec INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE target_meta ADD COLUMN lastUploadMs INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+
         fun open(context: Context): BackupDatabase =
             Room
                 .databaseBuilder(context, BackupDatabase::class.java, "backup.db")
+                .addMigrations(MIGRATION_1_2)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }

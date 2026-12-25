@@ -90,6 +90,19 @@ class S3Client(
             } while (doc.field("IsTruncated") == "true")
         }
 
+    override fun listFolders(prefix: String): List<String> {
+        val folders = mutableListOf<String>()
+        var token: String? = null
+        do {
+            val query = mutableListOf("list-type" to "2", "prefix" to prefix, "delimiter" to "/")
+            token?.let { query += "continuation-token" to it }
+            val doc = parseXml(request(Op.List, "GET", null, query)!!.body.inputStream(), "CommonPrefixes")
+            doc.records.mapNotNullTo(folders) { it["Prefix"] }
+            token = doc.field("NextContinuationToken")
+        } while (doc.field("IsTruncated") == "true")
+        return folders
+    }
+
     override fun put(key: String, body: Body): String =
         request(Op.Put, "PUT", key, body = body)!!.headers["ETag"]!!.trim('"')
 
@@ -216,6 +229,7 @@ class S3Client(
     private fun failure(op: Op, status: Int, code: String?, message: String): StoreException =
         when {
             code == "RequestTimeTooSkewed" -> StoreException.Rejected(message)
+            code == "NoSuchBucket" -> StoreException.NoSuchBucket(message)
             status == 401 || status == 403 || code in AUTH_CODES -> StoreException.Auth(message)
             code == "BadDigest" || code == "InvalidDigest" -> StoreException.BadDigest(message)
             code == "NoSuchUpload" -> StoreException.NoSuchUpload(message)
