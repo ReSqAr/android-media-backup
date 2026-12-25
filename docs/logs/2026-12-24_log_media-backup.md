@@ -188,4 +188,27 @@ Play-preferred, but progress depends on opaque standby-bucket scheduling.
 
 ---
 
-## Q5 — S3 client (asked, open)
+## Q5 — S3 client
+
+**Decision: own small client** (OkHttp + SigV4, ~6 operations) behind the
+core's `ObjectStore` interface.
+
+Why: end-to-end integrity via `Content-MD5` on every PUT / UploadPart — the
+oldest, most widely supported server-side check, independent of the newer
+`x-amz-checksum-*` support that the probe would otherwise have to confirm.
+Full control over streaming (one part buffer, which also lets us hash the part
+before sending), timeouts and retries (single backoff policy, ours).
+
+Consequences: SigV4 + URI escaping is our code → tested against AWS's published
+SigV4 test vectors and MinIO, with Unicode/space/`+` keys in the fixtures.
+XML via a streaming pull parser (ListObjectsV2 pages are streamed, never
+buffered whole).
+
+Rejected: AWS SDK for Kotlin — mature signing, but default `aws-chunked`
+trailing checksums are a known compatibility hazard on S3-compatible stores,
+heavier dependency tree, second retry layer to tame. Remains a drop-in
+alternative behind `ObjectStore`.
+
+---
+
+## Q6 — Overwrite protection for edited files (asked, open)
