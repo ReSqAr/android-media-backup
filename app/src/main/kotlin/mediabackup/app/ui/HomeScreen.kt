@@ -263,6 +263,10 @@ internal fun CurrentFileRow(current: Pair<String, Long>?, progress: FileProgress
                         color = Muted,
                         fontSize = 12.sp,
                         lineHeight = 15.sp,
+                        // Tabular digits: the line keeps its width while the numbers count up.
+                        style =
+                            androidx.compose.ui.text
+                                .TextStyle(fontFeatureSettings = "tnum"),
                     )
                 }
             }
