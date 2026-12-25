@@ -29,6 +29,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import mediabackup.app.data.TARGET_ID
@@ -58,6 +59,8 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     graph.drainer(config, events).drain(config.target, mode, graph.conditions) { stopReasonText() }
                 }
             followUp(result, mode)
+        } catch (e: CancellationException) {
+            throw e // the system stopped the worker; WorkManager reschedules it
         } catch (e: Exception) {
             // Outside the core's classification (e.g. the Keystore): log, retry later, let the watchdog see it.
             graph.events.emit(Level.Error, "drain", "${e.javaClass.simpleName}: ${e.message}")
