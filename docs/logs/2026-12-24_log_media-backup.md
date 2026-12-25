@@ -121,4 +121,34 @@ remote is the truth and the DB is rebuildable:
 
 ---
 
-## Q3b — Per-file state machine for the queue (asked, open)
+## Q3b — Per-file state machine for the queue
+
+**Decision: confirmed as proposed.**
+
+```
+ new/changed in MediaStore, or anything uncertain
+        │
+        v
+     Dirty ──check remote──> Synced       (exists, same size, uploaded after mtime)
+        │
+        │ missing / size differs / older
+        v
+    Pending ──picked, newest first──> Uploading ──Complete OK──> Synced
+        ^                                  │
+        ├──── retryable error, backoff ────┤
+        │                                  ├─ ambiguous (Complete timeout, crash) ──> Dirty
+        │                                  └─ file changed during upload ──> Dirty
+     Failed  (permanent, e.g. unreadable; retried on change or manually)
+```
+
+- Startup: every `Uploading` row → `Dirty` (outcome unknown; never blind re-upload).
+- Dirty resolution: HeadObject per key for small dirty sets; full prefix listing
+  for bulk (first run, DB rebuild).
+- Full reconcile daily and on "verify": a `Synced` row whose object vanished →
+  `Pending`. Local deletion removes the row; the remote is never touched.
+- UI counts = aggregate over the state table → instant; "checking…" indicator
+  while scan/listing stream in.
+
+---
+
+## Q4 — Background execution model (asked, open)

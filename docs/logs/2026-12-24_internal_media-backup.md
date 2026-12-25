@@ -40,9 +40,9 @@ tests · sideloaded APK · no encryption, no hashing in v1.
 | ~~Q1~~ | Source model → **A, MediaStore** (settled) | recommended C | **miss** — predicted C. Signal: prefer platform-native/conventional paths over clever shortcuts; I'll weight that in later predictions (e.g. Q4 SDK vs own client now ●○○). |
 | ~~Q2~~ | Workload → Camera only, 20k / 80 GB, already synced under a prefix, same-day; **location must be lossless; Play Store eventually** | — | mostly hit; missed the Play Store goal and the strength of the location requirement. Signal: data integrity > speed/simplicity; treat Play policy as a filter on every choice. |
 | ~~Q3~~ | Execution model → **persistent per-file queue** (UX: instant counts; dirty marking) | stateless pass | **miss**. Signal: UX responsiveness and explicit per-file state outweigh minimal state. Reframed as materialised view + state machine (Q3b), predicted agree ●●○ |
-| Q4 | S3 client: AWS SDK for Kotlin vs own minimal client on OkHttp | Own client (~6 operations, SigV4) | agree ●●○ |
+| Q6' | S3 client (behind own `ObjectStore` interface, so low leverage): AWS SDK for Kotlin vs own minimal client on OkHttp | Own client (~6 operations, SigV4) | agree ●●○ |
 | Q5 | Hetzner probe as an allowed pre-sign-off spike | Yes, tiny CLI/test against a throwaway bucket | yes ●●○ |
-| Q6 | Background execution (incl. stretch: foreground "accelerate" mode, likely a user-initiated data-transfer job / visible FGS): WorkManager long-running (dataSync FGS) vs user-initiated data-transfer jobs | WorkManager FGS, resume-first | agree ●●○ |
+| Q4 (asked) | Background execution (incl. stretch: foreground "accelerate" mode, likely a user-initiated data-transfer job / visible FGS): WorkManager long-running (dataSync FGS) vs user-initiated data-transfer jobs | plain WorkManager (no FGS, ~10 min runs, resumable) for background + user-initiated data-transfer job for accelerate/backfill | agree ●●○ |
 | Q7 | Overwrite protection: bucket versioning + noncurrent expiry | Enable, expire noncurrent after N days | yes ●●○ |
 | ~~Q8~~ | Key layout → `prefix + path relative to folder` (settled with Q2, rclone semantics) | | |
 | Q9 | Config shape: one remote (endpoint, bucket, creds) × N targets | yes | yes ●●● |
