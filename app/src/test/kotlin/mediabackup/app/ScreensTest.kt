@@ -2,10 +2,12 @@ package mediabackup.app
 
 import android.graphics.Bitmap
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -14,11 +16,13 @@ import mediabackup.app.data.ConfigStore
 import mediabackup.app.data.TARGET_ID
 import mediabackup.app.ui.AppViewModel
 import mediabackup.app.ui.BackupTheme
+import mediabackup.app.ui.CurrentFileRow
 import mediabackup.app.ui.DetailsScreen
 import mediabackup.app.ui.FailedScreen
 import mediabackup.app.ui.HomeScreen
 import mediabackup.app.ui.MainActivity
 import mediabackup.app.ui.SetupScreen
+import mediabackup.app.work.FileProgress
 import mediabackup.core.Comparison
 import mediabackup.core.ConnectionResult
 import mediabackup.core.FailureKind
@@ -110,6 +114,24 @@ class ScreensTest {
     @Test
     fun `every screen renders`() {
         shoot("1-home") { HomeScreen(it, {}, {}, {}) }
+        shoot("1b-current-file") {
+            androidx.compose.foundation.layout.Column(
+                androidx.compose.ui.Modifier
+                    .padding(16.dp),
+                verticalArrangement =
+                    androidx.compose.foundation.layout.Arrangement
+                        .spacedBy(12.dp),
+            ) {
+                CurrentFileRow(
+                    "DCIM/Camera/PXL_20261118_164231571.jpg" to 2_831_155L,
+                    FileProgress("DCIM/Camera/PXL_20261118_164231571.jpg", 1_572_864, 2_831_155),
+                )
+                CurrentFileRow(
+                    "DCIM/Camera/PXL_20261119_175206392.mp4" to 503_316_480L,
+                    FileProgress("DCIM/Camera/PXL_20261119_175206392.mp4", 220_200_960, 503_316_480),
+                )
+            }
+        }
         shoot("2-details") { DetailsScreen(it, {}, {}, {}) }
         shoot("3-failed") { FailedScreen(it) {} }
         val vm = ViewModelProvider(rule.activity)[AppViewModel::class.java]

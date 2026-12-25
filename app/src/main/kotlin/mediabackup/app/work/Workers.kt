@@ -60,7 +60,6 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val events =
             EventSink { level, kind, message ->
                 graph.events.emit(level, kind, message)
-                if (kind == "upload") graph.progress.clear()
             }
         val version = applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName
         graph.events.emit(

@@ -19,9 +19,7 @@ import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -231,25 +229,41 @@ private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewMo
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
         ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Page)
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Line),
-                    contentAlignment = Alignment.Center,
-                ) { CalmSpinner() }
-                Column(Modifier.padding(start = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Crossfade(current, animationSpec = tween(250), label = "file") { file ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(file?.first?.substringAfterLast('/').orEmpty(), fontSize = 14.sp, maxLines = 1)
-                            Text(file?.let { sizeLine(it, progress) }.orEmpty(), color = Muted, fontSize = 12.sp)
-                        }
-                    }
+            CurrentFileRow(current, progress)
+        }
+    }
+}
+
+/** The file being uploaded: progress ring, name, "sent of total". */
+@Composable
+internal fun CurrentFileRow(current: Pair<String, Long>?, progress: FileProgress?) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Page)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Ring, name and size belong to one file and cross-fade together; a new file starts empty.
+        Crossfade(current, animationSpec = tween(250), label = "file") { file ->
+            val live = progress?.takeIf { file != null && it.relPath == file.first }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProgressRing(live?.let { it.sent.toFloat() / it.total.coerceAtLeast(1) } ?: 0f)
+                Column(Modifier.padding(start = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        file?.first?.substringAfterLast('/').orEmpty(),
+                        fontSize = 14.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                    Text(
+                        file?.let { sizeLine(it, live) }.orEmpty(),
+                        color = Muted,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                    )
                 }
             }
         }
@@ -279,26 +293,28 @@ fun progressOf(sent: Long, total: Long): String {
         "${String.format(java.util.Locale.ROOT, format, total / unit)} $label"
 }
 
-/** A quarter arc on a faint ring, one calm turn per [SPINNER_TURN_MS] (mockup option C). */
+/**
+ * The share of the current file sent so far (mockup "ring with real progress"). Reports
+ * arrive every 256 KiB; the ring glides between them instead of jumping.
+ */
 @Composable
-private fun CalmSpinner() {
-    val angle by rememberInfiniteTransition(label = "spinner").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(SPINNER_TURN_MS, easing = LinearEasing)),
-        label = "angle",
+private fun ProgressRing(fraction: Float) {
+    val shown by animateFloatAsState(
+        fraction.coerceIn(0f, 1f),
+        animationSpec = tween(RING_GLIDE_MS, easing = LinearEasing),
+        label = "ring",
     )
-    Canvas(Modifier.size(20.dp)) {
-        val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-        val inset = stroke.width / 2
-        val box = Size(size.width - stroke.width, size.height - stroke.width)
-        drawArc(SpinnerTrack, 0f, 360f, false, Offset(inset, inset), box, style = stroke)
-        drawArc(Accent, angle - 90f, 90f, false, Offset(inset, inset), box, style = stroke)
+    Canvas(Modifier.size(40.dp)) {
+        val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+        val inset = 3.dp.toPx() / 2 + 1.5.dp.toPx()
+        val box = Size(size.width - 2 * inset, size.height - 2 * inset)
+        drawArc(RingTrack, 0f, 360f, false, Offset(inset, inset), box, style = Stroke(width = 3.dp.toPx()))
+        if (shown > 0f) drawArc(Accent, -90f, 360f * shown, false, Offset(inset, inset), box, style = stroke)
     }
 }
 
-private const val SPINNER_TURN_MS = 1_600
-private val SpinnerTrack = Color(0xFFC3CBDA)
+private const val RING_GLIDE_MS = 300
+private val RingTrack = Color(0xFFDCE1EA)
 
 @Composable
 private fun Tile(

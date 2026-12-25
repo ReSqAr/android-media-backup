@@ -7,7 +7,8 @@
  *   inFlight   bytes of the part being sent    (S3 client, every 256 KiB)
  * ```
  *
- * Cleared when a file's upload ends (its "upload" event).
+ * Replaced when the next file starts, so a finished file keeps its full ring
+ * while it fades out; cleared when the drain ends.
  */
 package mediabackup.app.work
 
