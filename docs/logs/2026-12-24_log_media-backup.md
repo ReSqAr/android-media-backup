@@ -239,4 +239,23 @@ mirror prefix (pollutes the mirror).
 
 ---
 
-## Q7 — Scope of v1 (asked, open)
+## Q7 — Scope of v1
+
+**Decision: as proposed.** v1 = one remote, one target (`DCIM/Camera/`,
+images + videos; data model supports N), setup with prefix preview and
+permission checklist, status table + state machine, multipart with resume,
+`Content-MD5`, archive on overwrite, foreground worker with gates and
+"Sync now", attention states + 24 h watchdog, card + details screen, exportable
+event log. Later: multi-target UI, filters, deep verify, rename detection,
+bandwidth limits, per-target schedules, Play Store release work.
+
+---
+
+## 2026-12-25 — Interview closed, design doc written
+
+`2026-12-24_design_media-backup.md` written for sign-off. Gaps filled there
+(not individually asked): sync-rule tolerance 120 s; part size
+`max(8 MiB, size/10 000)`; post-upload HEAD; backoff `min(30 s·2ⁿ, 6 h)`;
+breaker 5 failures / 15 min; dirty resolution by HEAD vs listing at 200;
+orphan abort after 7 days; target created paused during setup; destructive
+migrations for cache tables; Hetzner probe as implementation step 2.

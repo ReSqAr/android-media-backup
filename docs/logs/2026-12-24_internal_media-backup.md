@@ -59,7 +59,7 @@ Remaining open items (config shape, filters, UI details, observability) are
 local. The Hetzner probe does not need a decision: the design no longer
 *depends* on unverified facts (CopyObject is documented; ListMultipartUploads
 has a DB-based fallback; Content-MD5 ●●○ is the one to confirm) → probe becomes
-implementation step 1. Plan: ask Q7 (v1 scope), then write the design doc.
+implementation step 1. Q7 settled (hit). Design doc written; awaiting sign-off comments.
 
 ## 4. Hetzner facts — expected probe results
 
