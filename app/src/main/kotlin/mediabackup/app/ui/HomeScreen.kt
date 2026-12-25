@@ -270,11 +270,11 @@ internal fun CurrentFileRow(current: Pair<String, Long>?, progress: FileProgress
     }
 }
 
-/** "1.3 of 3.4 MB" while the file is being sent; just its size before the first bytes. */
+/** Always "sent of total" ("0.0 of 5.2 MB" before the first bytes), so the line never changes shape. */
 private fun sizeLine(file: Pair<String, Long>, progress: FileProgress?): String {
     val (path, size) = file
-    if (progress == null || progress.relPath != path) return bytes(size)
-    return progressOf(progress.sent, size)
+    val sent = progress?.takeIf { it.relPath == path }?.sent ?: 0
+    return progressOf(sent, size)
 }
 
 fun progressOf(sent: Long, total: Long): String {
