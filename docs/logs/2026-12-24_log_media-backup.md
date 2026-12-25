@@ -307,3 +307,30 @@ seconds, use ETag as identity), and a vanished multipart upload is reported as
 `NoSuchKey` (→ treated like `NoSuchUpload`). The AWS SDK's default CRC
 checksums are accepted, which weakens one Q5 argument; Q5 stands on
 `Content-MD5` and control.
+
+---
+
+## 2026-12-25 — Design signed off; implementation course corrections
+
+Small corrections taken autonomously (minimise surprise; design doc amended):
+
+- **Test S3 server: RustFS instead of MinIO.** MinIO no longer publishes Docker
+  images. The probe was run against RustFS, versitygw and SeaweedFS; RustFS
+  matched Hetzner on every row (incl. ms vs s `LastModified`).
+- **Build:** Gradle resolves from Google's Maven Central mirror first
+  (`maven-central.storage-download.googleapis.com`), because Maven Central
+  rate-limits shared hosts (HTTP 429).
+- **Sync-rule tolerance = measured skew + 2 s** instead of a fixed 120 s. Found
+  while writing the simulation: the tolerance doubles as a blind spot for
+  same-size edits right after an upload, and the skew is measured anyway.
+- **BadDigest limit counts only consecutive BadDigests** (separate counter).
+  Found by the randomised simulation: two transient failures followed by one
+  bad digest failed the file.
+- **Stale multipart sessions are aborted promptly**: a single-PUT upload or a
+  new session discards the file's old session; orphan cleanup treats a session
+  as live only while its file still exists unchanged and is not Synced. Found by
+  the simulation: a large file edited into a small one left its upload open
+  for 7 days.
+- **Auth / location-access stops are retried by the next run** instead of
+  waiting for a credential change; the attention state remains until a run
+  succeeds. Simpler, and covers key rotation without UI coupling.

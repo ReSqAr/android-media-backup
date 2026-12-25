@@ -93,7 +93,7 @@ Report: `docs/probe/2026-12-25_hetzner_report.md`.
 | Wrong `Content-MD5` → `BadDigest`, object not created (PUT and UploadPart) | integrity, §6.3 |
 | ListMultipartUploads + AbortMultipartUpload work | orphan cleanup, §6.5 |
 | CopyObject honours `x-amz-copy-source-if-match` (else `PreconditionFailed`) | archive, §6.4 |
-| Clock skew phone ↔ server < 1 s | sync-rule tolerance, §5.4 |
+| Clock skew phone ↔ server < 1 s | sync-rule tolerance = skew + 2 s, §5.4 |
 | Multipart `LastModified` = completion time | sync rule (safe either way) |
 | `LastModified`: listing in ms, HEAD in s | **truncate to seconds; ETag is identity** |
 | Vanished upload → `NoSuchKey` (not `NoSuchUpload`) | `:s3` maps both to `NoSuchUpload` |
@@ -195,12 +195,15 @@ rebuilds them; lost sessions become orphans, which §6.5 cleans up).
 matches(local, remote) =
       remote != null
    && remote.size == local.size
-   && local.mtimeSec <= remote.lastModified + 120 s        // clock tolerance
+   && local.mtimeSec <= remote.lastModified + tolerance
+tolerance = |measured clock skew| + 2 s          // skew measured every run (§6.2)
 ```
 
-This is rclone's `--update --use-server-modtime`. Limitations accepted: a
-same-size edit with an mtime older than the upload is missed; a `touch` causes
-one harmless re-upload (with archive).
+This is rclone's `--update --use-server-modtime`. The tolerance is also a blind
+spot (a same-size edit within it after an upload looks uploaded), so it is
+kept as small as the measured skew allows instead of a fixed 2 minutes.
+Limitations accepted: a same-size edit with an mtime older than the upload is
+missed; a `touch` causes one harmless re-upload (with archive).
 
 ## 6. Behaviour
 
@@ -278,9 +281,10 @@ deletes archive objects.
 
 ### 6.5 Orphaned multipart uploads
 
-Daily: `listMultipartUploads(prefix)`; abort every upload that is not
-referenced by an `upload_session` row, or whose session is older than 7 days.
-If the call is unsupported, abort only stale sessions known to the DB.
+Daily: `listMultipartUploads(prefix)`; abort every upload not owned by a
+*live* session: one younger than 7 days whose file still exists unchanged and
+is not Synced. Independently, uploading a file by single PUT, or with a new
+session, aborts that file's previous session right away.
 
 ## 7. Failure handling and visibility
 
@@ -288,8 +292,8 @@ If the call is unsupported, abort only stale sessions known to the DB.
 
 | Outcome | Examples | Effect |
 | --- | --- | --- |
-| Transient | IO error, timeout before body sent, 5xx, 429/503 SlowDown | file → Pending, backoff `min(30 s·2ⁿ, 6 h)` ± 20 % jitter |
-| BadDigest | corrupted in transit | like Transient; 3 in a row → Failed |
+| Transient | IO error during a part/copy/HEAD, 5xx, 429/503 SlowDown | file → Pending, backoff `min(30 s·2ⁿ, 6 h)` ± 20 % jitter |
+| BadDigest | corrupted in transit | like Transient; 3 *consecutive* BadDigests → Failed |
 | Ambiguous | timeout/reset after Complete or PUT body sent | file → Dirty |
 | Auth | 401/403, InvalidAccessKeyId, SignatureDoesNotMatch | stop target, attention "credentials" |
 | LocationAccessDenied | `requireOriginal` throws | stop target, attention "permission"; **never** read without it |
@@ -299,7 +303,9 @@ If the call is unsupported, abort only stale sessions known to the DB.
 
 Per target: 5 consecutive Transient outcomes (across files) → open for 15 min;
 the worker ends and enqueues itself with that delay; the first upload after
-cooldown is the half-open probe. Auth opens it until the credentials change.
+cooldown is the half-open probe. Auth and location-access failures stop the
+target and are retried by the next run (one cheap request); the attention
+state stays until a run succeeds.
 
 ### 7.3 Attention states
 
@@ -402,13 +408,15 @@ archive copy; no upload of a `Dirty` file without a prior check.
 
 ### 9.2 S3 client
 
-SigV4 against AWS's published test vectors; all operations against MinIO
-(Testcontainers), including keys with Unicode, spaces, `+`, `%`; Toxiproxy for
-resets, latency and timeouts during parts and Complete.
+SigV4 against AWS's published test vectors; all operations against RustFS
+(Testcontainers; MinIO no longer publishes images, and RustFS matched Hetzner on
+every probe row, including the ms/s `LastModified` difference), including keys
+with Unicode, spaces, `+`, `%`; Toxiproxy for resets, latency and timeouts
+during parts and Complete.
 
 ### 9.3 Workbench (JVM)
 
-`:core` + `:s3` + a temp-directory `MediaSource` + MinIO, driven by a small CLI
+`:core` + `:s3` + a temp-directory `MediaSource` + RustFS, driven by a small CLI
 that prints the status table and event log. Used during development to close
 the loop without a phone, and as the end-to-end test harness.
 
@@ -416,7 +424,7 @@ the loop without a phone, and as the end-to-end test harness.
 
 Instrumented (emulator via Gradle Managed Devices, then the phone over ADB):
 **location guarantee** — insert a geotagged JPEG and MP4 into MediaStore,
-upload to MinIO, assert bytes equal to the originals; same test without
+upload to RustFS, assert bytes equal to the originals; same test without
 `ACCESS_MEDIA_LOCATION` asserts the target stops with `PermissionMissing` and
 nothing is uploaded. Room DAO tests; WorkManager `TestDriver` for triggers and
 constraints.

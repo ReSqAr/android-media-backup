@@ -1,0 +1,226 @@
+package mediabackup.core
+
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import kotlin.random.Random
+
+class DrainerTest {
+    private val target = Target(1, "DCIM/Camera/", "cam/")
+    private val clock = FakeClock()
+    private val media = FakeMediaSource()
+    private val store = FakeObjectStore(clock)
+    private val state = InMemoryStateStore()
+    private val events = RecordingEvents()
+    private val drainer = Drainer(media, store, state, clock, events, random = { 0.5 })
+
+    private fun drain(mode: Mode = Mode.Background, gate: String? = null) =
+        drainer.drain(target, mode, { gate }, { null })
+
+    private fun bytes(n: Int, seed: Int = n) = Random(seed).nextBytes(n)
+
+    private fun stateOf(relPath: String) = state.file(target.id, relPath)!!.state
+
+    private fun remoteBytes(relPath: String) = store.objects.getValue("cam/$relPath").bytes
+
+    @Test
+    fun `first run uploads everything, newest first`() {
+        media.add("old.jpg", bytes(10), mtimeSec = 100)
+        media.add("new.jpg", bytes(20), mtimeSec = 200)
+        clock.advanceSec(1_000)
+
+        assertEquals(DrainResult.Drained, drain())
+
+        assertArrayEquals(media.bytesOf("old.jpg"), remoteBytes("old.jpg"))
+        assertArrayEquals(media.bytesOf("new.jpg"), remoteBytes("new.jpg"))
+        assertEquals(
+            listOf("cam/new.jpg", "cam/old.jpg"),
+            events.lines.filter { "upload" in it }.map { it.split(" ")[2] },
+        )
+        assertEquals(FileState.Synced, stateOf("old.jpg"))
+    }
+
+    @Test
+    fun `files uploaded earlier by another tool are adopted without uploading`() {
+        media.add("a.jpg", bytes(10), mtimeSec = 100)
+        clock.now = 500_000
+        store.put("cam/a.jpg", body(media.bytesOf("a.jpg")))
+        store.calls.clear()
+
+        assertEquals(DrainResult.Drained, drain())
+
+        assertFalse("put" in store.calls)
+        assertEquals(FileState.Synced, stateOf("a.jpg"))
+    }
+
+    @Test
+    fun `an edited file archives the old object before overwriting it`() {
+        val file = media.add("a.jpg", bytes(10, seed = 1), mtimeSec = 100)
+        clock.advanceSec(1_000)
+        drain()
+        val oldEtag = store.objects.getValue("cam/a.jpg").etag
+        clock.advanceSec(1_000)
+        media.edit(file.mediaId, bytes(10, seed = 2), mtimeSec = clock.now / 1000)
+        clock.advanceSec(1_000)
+
+        assertEquals(DrainResult.Drained, drain())
+
+        assertArrayEquals(bytes(10, seed = 1), store.objects.getValue("cam.overwritten/a.jpg.$oldEtag").bytes)
+        assertArrayEquals(bytes(10, seed = 2), remoteBytes("a.jpg"))
+    }
+
+    @Test
+    fun `a crash after the upload committed does not upload again`() {
+        media.add("a.jpg", bytes(10), mtimeSec = 100)
+        clock.advanceSec(1_000)
+        store.failNext("put", FaultTiming.AfterCommit) { StoreException.Transport("connection reset") }
+
+        drain()
+        assertEquals(1, store.calls.count { it == "put" })
+        assertEquals(FileState.Synced, stateOf("a.jpg"))
+    }
+
+    @Test
+    fun `an interrupted run leaves Uploading, which the next run checks instead of uploading blindly`() {
+        media.add("a.jpg", bytes(10), mtimeSec = 100)
+        clock.advanceSec(1_000)
+        store.put("cam/a.jpg", body(media.bytesOf("a.jpg")))
+        state.put(
+            newRecord(
+                target.id,
+                media.entries.values
+                    .single()
+                    .file,
+            ).copy(state = FileState.Uploading),
+        )
+        state.putMeta(TargetMeta(target.id, lastFullReconcileMs = clock.now))
+        store.calls.clear()
+
+        assertEquals(DrainResult.Drained, drain())
+        assertFalse("put" in store.calls)
+    }
+
+    @Test
+    fun `multipart upload resumes after a failed part without re-sending finished parts`() {
+        media.add("video.mp4", bytes(MIN_PART_SIZE * 2 + 5), mtimeSec = 100)
+        clock.advanceSec(1_000)
+        store.failNext("uploadPart") { StoreException.Transport("timeout") }
+        store.calls.clear()
+
+        val first = drain()
+        assertTrue(first is DrainResult.RetryAt, first.toString())
+        clock.advanceSec(60)
+        assertEquals(DrainResult.Drained, drain())
+
+        assertArrayEquals(media.bytesOf("video.mp4"), remoteBytes("video.mp4"))
+        assertEquals(1, store.calls.count { it == "createMultipart" })
+        assertEquals(4, store.calls.count { it == "uploadPart" }) // 1 failed + 3 parts
+        assertTrue(
+            store.objects
+                .getValue("cam/video.mp4")
+                .etag
+                .endsWith("-3"),
+        )
+    }
+
+    @Test
+    fun `a file edited during a multipart upload is aborted and uploaded again`() {
+        val file = media.add("video.mp4", bytes(MIN_PART_SIZE + 1, seed = 1), mtimeSec = 100)
+        clock.advanceSec(1_000)
+        var parts = 0
+        val editing =
+            Drainer(media, store, state, clock, events, random = { 0.5 })
+        val result =
+            editing.drain(target, Mode.Background, { null }) {
+                if (store.calls.count { it == "uploadPart" } == 1 && parts++ == 0) {
+                    media.edit(file.mediaId, bytes(MIN_PART_SIZE + 1, seed = 2), mtimeSec = 900)
+                }
+                null
+            }
+
+        assertEquals(DrainResult.Drained, result)
+        assertArrayEquals(bytes(MIN_PART_SIZE + 1, seed = 2), remoteBytes("video.mp4"))
+        assertTrue("abort" in store.calls)
+        assertEquals(0, store.pendingUploadCount)
+    }
+
+    @Test
+    fun `without location access nothing is uploaded and the target is blocked`() {
+        media.add("a.jpg", bytes(10), mtimeSec = 100)
+        media.locationAccess = false
+        clock.advanceSec(1_000)
+
+        val result = drain()
+
+        assertEquals(BlockCause.LocationAccess, (result as DrainResult.Blocked).cause)
+        assertFalse("put" in store.calls)
+        assertTrue(state.meta(target.id).locationAccessDenied)
+        assertEquals(FileState.Pending, stateOf("a.jpg"))
+    }
+
+    @Test
+    fun `auth failures block the target`() {
+        media.add("a.jpg", bytes(10), mtimeSec = 100)
+        store.failNext("serverTime") { StoreException.Auth("InvalidAccessKeyId") }
+
+        assertEquals(BlockCause.Auth, (drain() as DrainResult.Blocked).cause)
+        assertTrue(state.meta(target.id).authFailed)
+    }
+
+    @Test
+    fun `gates stop the upload loop but the scan still records new files`() {
+        media.add("a.jpg", bytes(10), mtimeSec = 100)
+
+        assertEquals(DrainResult.Stopped("waiting for Wi-Fi"), drain(gate = "waiting for Wi-Fi"))
+        assertEquals(FileState.Pending, stateOf("a.jpg"))
+        assertEquals(DrainResult.Drained, drain(mode = Mode.BackUpNow))
+    }
+
+    @Test
+    fun `five transient failures in a row open the breaker`() {
+        repeat(6) { media.add("f$it.jpg", bytes(10, seed = it), mtimeSec = 100L + it) }
+        clock.advanceSec(1_000)
+        repeat(5) { store.failNext("put") { StoreException.Server("503 SlowDown") } }
+
+        val result = drain()
+
+        assertTrue((result as DrainResult.Stopped).reason.startsWith("too many failures"))
+        assertTrue(drain() is DrainResult.Stopped)
+        clock.advanceSec(16 * 60)
+        assertEquals(DrainResult.Drained, drain())
+    }
+
+    @Test
+    fun `deleting a local file forgets it and leaves the bucket alone`() {
+        val file = media.add("a.jpg", bytes(10), mtimeSec = 100)
+        clock.advanceSec(1_000)
+        drain()
+        media.remove(file.mediaId)
+
+        drain()
+
+        assertEquals(null, state.file(target.id, "a.jpg"))
+        assertTrue("cam/a.jpg" in store.objects)
+    }
+
+    @Test
+    fun `orphaned multipart uploads are aborted`() {
+        store.createMultipart("cam/forgotten.mp4")
+        drain()
+        assertEquals(0, store.pendingUploadCount)
+    }
+
+    private fun body(bytes: ByteArray): Body {
+        val md5 =
+            java.security.MessageDigest
+                .getInstance("MD5")
+                .digest(bytes)
+        val sha =
+            java.security.MessageDigest
+                .getInstance("SHA-256")
+                .digest(bytes)
+        return Body(bytes, bytes.size, md5, sha)
+    }
+}
