@@ -4,6 +4,9 @@
  * ```text
  *   scan   MediaStore.Files, media_type ∈ {image, video}, relative_path LIKE '<folder>%'
  *          (the default query already hides pending and trashed items)
+ *   changedSince  same, AND generation_modified > g   (only rows added/edited since)
+ *   cursor        (MediaStore.getVersion, MediaStore.getGeneration) of the primary volume
+ *   count         same selection as scan, _ID only
  *   stat   same columns for one _ID
  *   open   setRequireOriginal(Images|Video uri) → openFileDescriptor("r") → positional reads
  * ```
@@ -28,6 +31,7 @@ import mediabackup.core.LocalFile
 import mediabackup.core.LocationAccessDenied
 import mediabackup.core.MediaSource
 import mediabackup.core.RandomAccessSource
+import mediabackup.core.ScanCursor
 import mediabackup.core.Target
 import java.io.FileInputStream
 import java.nio.ByteBuffer
@@ -52,6 +56,30 @@ class MediaStoreSource(private val context: Context) : MediaSource {
         query("$mediaTypes AND ${FileColumns.RELATIVE_PATH} LIKE ?", arrayOf(target.folder + "%"))
             .mapNotNull { it.toLocalFile(target) }
             .asSequence()
+
+    override fun cursor() =
+        ScanCursor(
+            MediaStore.getVersion(context, MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL_PRIMARY),
+        )
+
+    override fun changedSince(target: Target, since: ScanCursor): List<LocalFile>? {
+        if (since.version != MediaStore.getVersion(context, MediaStore.VOLUME_EXTERNAL_PRIMARY)) return null
+        return query(
+            "$mediaTypes AND ${FileColumns.RELATIVE_PATH} LIKE ? AND ${FileColumns.GENERATION_MODIFIED} > ?",
+            arrayOf(target.folder + "%", since.generation.toString()),
+        ).mapNotNull { it.toLocalFile(target) }
+    }
+
+    override fun count(target: Target): Int =
+        resolver
+            .query(
+                files,
+                arrayOf(FileColumns._ID),
+                "$mediaTypes AND ${FileColumns.RELATIVE_PATH} LIKE ?",
+                arrayOf(target.folder + "%"),
+                null,
+            )?.use { it.count } ?: 0
 
     override fun stat(target: Target, mediaId: Long): LocalFile? =
         query("$mediaTypes AND ${FileColumns._ID} = ?", arrayOf(mediaId.toString()))

@@ -19,7 +19,7 @@ class MigrationTest {
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
     @Test
-    fun `version 1 rows survive the update to version 2`() {
+    fun `version 1 rows survive the updates to the current version`() {
         val name = "migration-test.db"
         context.deleteDatabase(name)
         val v1 =
@@ -50,7 +50,7 @@ class MigrationTest {
         val db =
             Room
                 .databaseBuilder(context, BackupDatabase::class.java, name)
-                .addMigrations(BackupDatabase.MIGRATION_1_2)
+                .addMigrations(BackupDatabase.MIGRATION_1_2, BackupDatabase.MIGRATION_2_3)
                 .allowMainThreadQueries()
                 .build()
         val state = RoomStateStore(db)

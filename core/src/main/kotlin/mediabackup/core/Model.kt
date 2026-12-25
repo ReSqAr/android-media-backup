@@ -71,6 +71,10 @@ data class TargetMeta(
     /** Measured upload rate, see [updatedRate]; 0 until the first upload. */
     val uploadBytesPerSec: Long = 0,
     val lastUploadMs: Long = 0,
+    /** Where the last scan left off, see [ScanCursor]. */
+    val scanVersion: String = "",
+    val scanGeneration: Long = 0,
+    val lastFullScanMs: Long = 0,
 )
 
 /** In-flight multipart upload of one file, so a later run can resume it. */

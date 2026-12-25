@@ -52,6 +52,7 @@ data class DrainPolicy(
     val headResolveLimit: Int = 200,
     val breakerThreshold: Int = 5,
     val breakerCooldownMs: Long = 15 * 60 * 1000L,
+    val fullScanIntervalMs: Long = 6 * 60 * 60 * 1000L,
 )
 
 const val DAY_MS = 24 * 60 * 60 * 1000L
@@ -179,15 +180,53 @@ class Drainer(
         updateMeta(target) { it.copy(clockSkewSec = skewSec) }
     }
 
-    /** Full scan: every MediaStore row is offered to the state machine; rows without a file are dropped. */
+    /**
+     * Brings the file table up to date with the camera folder.
+     *
+     * ```text
+     *   changed = media.changedSince(last cursor)        only rows added/edited since
+     *   upsert changed
+     *   if rows(table) == rows(folder): done             nothing deleted or renamed
+     *   else / every 6 h / unknown cursor: full scan     reads every row, drops the gone
+     * ```
+     *
+     * Reads metadata (name, size, date) only, never file contents.
+     */
     fun scan(target: Target) {
+        val meta = state.meta(target.id)
+        val cursor = media.cursor()
+        val now = clock.nowMs()
+        val incremental =
+            meta.scanVersion == cursor.version &&
+                now - meta.lastFullScanMs < policy.fullScanIntervalMs
+        val changed =
+            if (incremental) media.changedSince(target, ScanCursor(meta.scanVersion, meta.scanGeneration)) else null
+        if (changed != null) {
+            state.transaction { changed.forEach { upsert(target, it) } }
+            if (state.fileCount(target.id) == media.count(target)) {
+                updateMeta(target) { it.copy(scanGeneration = cursor.generation) }
+                return
+            }
+        }
+        fullScan(target)
+        updateMeta(target) {
+            it.copy(scanVersion = cursor.version, scanGeneration = cursor.generation, lastFullScanMs = now)
+        }
+    }
+
+    private fun upsert(target: Target, local: LocalFile) {
+        val existing = state.file(target.id, local.relPath)
+        val updated = existing?.let { next(it, FileEvent.Scanned(local)) } ?: newRecord(target.id, local)
+        if (updated != existing) state.put(updated)
+    }
+
+    /** Full scan: every MediaStore row is offered to the state machine; rows without a file are dropped. */
+    private fun fullScan(target: Target) {
         state.transaction {
             val seen = HashSet<String>()
             for (local in media.scan(target)) {
                 seen += local.relPath
-                val existing = state.file(target.id, local.relPath)
-                val updated = existing?.let { next(it, FileEvent.Scanned(local)) } ?: newRecord(target.id, local)
-                if (updated != existing) state.put(updated)
+                upsert(target, local)
             }
             for (record in state.files(target.id)) {
                 if (record.relPath in seen) continue

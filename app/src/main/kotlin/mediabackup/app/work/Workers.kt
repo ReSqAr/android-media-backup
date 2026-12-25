@@ -30,15 +30,24 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mediabackup.app.data.TARGET_ID
 import mediabackup.app.graph
+import mediabackup.app.ui.count
+import mediabackup.app.ui.duration
+import mediabackup.app.ui.progressOf
 import mediabackup.core.DrainResult
 import mediabackup.core.EventSink
 import mediabackup.core.FileState
 import mediabackup.core.Level
 import mediabackup.core.Mode
+import mediabackup.core.eta
 
 class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val graph = context.graph
@@ -51,10 +60,7 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val events =
             EventSink { level, kind, message ->
                 graph.events.emit(level, kind, message)
-                if (kind == "upload") {
-                    graph.progress.clear()
-                    updateProgress()
-                }
+                if (kind == "upload") graph.progress.clear()
             }
         val version = applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName
         graph.events.emit(
@@ -62,6 +68,13 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             "drain",
             "started ($mode, app $version, thermal status ${graph.conditions.thermalStatus()})",
         )
+        val notifier =
+            CoroutineScope(Dispatchers.IO).launch {
+                while (isActive) {
+                    delay(NOTIFICATION_EVERY_MS)
+                    updateProgress()
+                }
+            }
         try {
             val result =
                 withContext(Dispatchers.IO) {
@@ -69,12 +82,15 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 }
             followUp(result, mode)
         } catch (e: CancellationException) {
+            notifier.cancel()
             throw e // the system stopped the worker; WorkManager reschedules it
         } catch (e: Exception) {
             // Outside the core's classification (e.g. the Keystore): log, retry later, let the watchdog see it.
             graph.events.emit(Level.Error, "drain", "${e.javaClass.simpleName}: ${e.message}")
             graph.scheduler.followUp(UNEXPECTED_RETRY_MS)
         }
+        // Joined, so no late update re-posts the notification after the work ends.
+        notifier.cancelAndJoin()
         graph.progress.clear()
         withContext(Dispatchers.IO) { Watchdog.check(applicationContext) }
         return Result.success()
@@ -130,14 +146,24 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         }
     }
 
+    /** "6,830 left · about 4 h 40 min" over "PXL_….mp4 · 312 of 480 MB". */
     private fun updateProgress() {
-        val tallies =
+        val open =
             graph.db
                 .dao()
                 .tallies(TARGET_ID)
-                .associate { it.state to it.files }
-        val left = (tallies[FileState.Pending.name] ?: 0) + (tallies[FileState.Dirty.name] ?: 0)
-        Notifications.notifyProgress(applicationContext, "Backing up · $left left")
+                .filter { it.state in OPEN_STATES }
+        val left = open.sumOf { it.files }
+        val eta = eta(open.sumOf { it.bytes }, graph.state.meta(TARGET_ID).uploadBytesPerSec)
+        val title = "${count(left)} left" + (eta?.let { " · about ${duration(it)}" } ?: "")
+        val text =
+            graph.progress.current.value?.let {
+                "${it.relPath.substringAfterLast(
+                    '/',
+                )} · ${progressOf(it.sent, it.total)}"
+            }
+                ?: "Backing up"
+        Notifications.notifyProgress(applicationContext, text, title)
     }
 
     private fun foregroundInfo(text: String) =
@@ -151,6 +177,8 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         const val MODE = "mode"
         private const val GATE_RECHECK_MS = 60_000L
         private const val UNEXPECTED_RETRY_MS = 15 * 60_000L
+        private const val NOTIFICATION_EVERY_MS = 2_000L
+        private val OPEN_STATES = setOf(FileState.Pending.name, FileState.Dirty.name, FileState.Uploading.name)
     }
 }
 

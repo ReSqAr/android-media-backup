@@ -256,14 +256,12 @@ private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewMo
     }
 }
 
-/** "312 of 480 MB" for a big file being sent in parts; just the size otherwise. */
+/** "1.3 of 3.4 MB" while the file is being sent; just its size before the first bytes. */
 private fun sizeLine(file: Pair<String, Long>, progress: FileProgress?): String {
     val (path, size) = file
-    if (size < BIG_FILE_BYTES || progress == null || progress.relPath != path) return bytes(size)
+    if (progress == null || progress.relPath != path) return bytes(size)
     return progressOf(progress.sent, size)
 }
-
-private const val BIG_FILE_BYTES = 32L shl 20
 
 fun progressOf(sent: Long, total: Long): String {
     val gb = total >= 1L shl 30

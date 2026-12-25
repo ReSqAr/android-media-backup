@@ -60,6 +60,7 @@ class Uploader(
             if (record.size <= MIN_PART_SIZE) {
                 discardSession(target, record)
                 phase = Phase.Put
+                progress.confirmed(record.relPath, 0, record.size)
                 expected = putWhole(target, record, key)
             } else {
                 val stopped = uploadParts(target, record, key, stopReason, { phase = it }, { expected = it })

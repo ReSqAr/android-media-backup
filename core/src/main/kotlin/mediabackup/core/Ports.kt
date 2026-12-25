@@ -8,9 +8,24 @@ package mediabackup.core
 
 import java.io.Closeable
 
+/** Where a scan left off: the media database's version and its change counter ("generation"). */
+data class ScanCursor(val version: String, val generation: Long)
+
 interface MediaSource {
     /** Every current (non-pending, non-trashed) media file below `target.folder`. */
     fun scan(target: Target): Sequence<LocalFile>
+
+    /** The current position; take it *before* reading, so changes made meanwhile show up next time. */
+    fun cursor(): ScanCursor
+
+    /**
+     * Files below `target.folder` added or changed after [since]; null when [since] belongs to
+     * another database version (rebuilt index), which only a full [scan] can answer.
+     */
+    fun changedSince(target: Target, since: ScanCursor): List<LocalFile>?
+
+    /** How many files [scan] would return, without reading them. */
+    fun count(target: Target): Int
 
     /** Fresh metadata for one file, or null when it no longer exists. */
     fun stat(target: Target, mediaId: Long): LocalFile?
@@ -36,7 +51,8 @@ data class PendingUpload(val key: String, val uploadId: String, val initiatedMs:
 
 /**
  * How far the current file's upload has got: bytes the bucket has confirmed
- * (whole parts, also those resumed from an earlier run) out of the file size.
+ * (whole parts, also those resumed from an earlier run; 0 before a single PUT)
+ * out of the file size.
  * For display only; never used to decide anything.
  */
 fun interface UploadProgress {
@@ -104,6 +120,8 @@ interface StateStore {
     fun file(targetId: Long, relPath: String): FileRecord?
 
     fun files(targetId: Long): List<FileRecord>
+
+    fun fileCount(targetId: Long): Int
 
     fun put(record: FileRecord)
 

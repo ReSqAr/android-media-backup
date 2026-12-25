@@ -29,6 +29,8 @@ class RoomStateStore(private val db: BackupDatabase) : StateStore {
 
     override fun files(targetId: Long) = dao.files(targetId).map { it.toCore() }
 
+    override fun fileCount(targetId: Long) = dao.fileCount(targetId)
+
     override fun put(record: FileRecord) = dao.upsertFile(record.toEntity())
 
     override fun delete(targetId: Long, relPath: String) = dao.deleteFile(targetId, relPath)
@@ -154,6 +156,9 @@ fun MetaEntity.toCore() =
         clockSkewSec,
         uploadBytesPerSec,
         lastUploadMs,
+        scanVersion,
+        scanGeneration,
+        lastFullScanMs,
     )
 
 private fun TargetMeta.toEntity() =
@@ -169,4 +174,7 @@ private fun TargetMeta.toEntity() =
         clockSkewSec,
         uploadBytesPerSec,
         lastUploadMs,
+        scanVersion,
+        scanGeneration,
+        lastFullScanMs,
     )

@@ -371,3 +371,17 @@ Small corrections taken autonomously (minimise surprise; design doc amended):
 - **Not doing:** our own thumbnails (only the system's cached ones), a "photos only" mobile-data
   option. **Parallel uploads:** deferred; the phone run was link-bound (big files and photos both
   ~1.9 MiB/s). Revisit with two concurrent uploads, measured, if a faster uplink shows headroom.
+
+## 2026-12-25: incremental scan, progress, keep-alive
+
+- **Scan reads only what changed** (design step 12). The scan reads MediaStore metadata (name, size, date), never
+  file contents. It now asks for rows with `GENERATION_MODIFIED > last generation` and upserts them. Deletions and
+  renames are caught by comparing row counts (table vs folder). A mismatch, a new MediaStore version or 6 h since
+  the last full scan → full scan. The cursor is taken before reading, so changes made during a scan are seen next time.
+- **Per-file progress** ("1.3 of 3.4 MB") for every file: core reports bytes the bucket confirmed (0 before a single
+  PUT, whole parts for multipart, resumed parts included); the S3 client writes bodies in 64 KiB pieces and reports
+  every 256 KiB. Display only, never used for decisions.
+- **Notification**: "6,830 left · about 4 h 40 min" over the current file and its progress, every 2 s while draining;
+  the updater is joined before the worker ends so no stale notification is re-posted.
+- **Idle connections kept 20 s** (OkHttp default 5 min). Cheap; may or may not reduce resets: the resets in the
+  first run came in clusters during continuous traffic, which points at the network rather than idle sockets.

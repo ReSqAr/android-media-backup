@@ -7,7 +7,6 @@
  *   inFlight   bytes of the part being sent    (S3 client, every 256 KiB)
  * ```
  *
- * Only multipart uploads report, so small photos never show a byte count.
  * Cleared when a file's upload ends (its "upload" event).
  */
 package mediabackup.app.work

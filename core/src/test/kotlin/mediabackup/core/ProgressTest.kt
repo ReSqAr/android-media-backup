@@ -31,4 +31,26 @@ class ProgressTest {
 
         assertEquals(listOf(0L, 8L shl 20, 16L shl 20, 20L shl 20), reported)
     }
+
+    @Test
+    fun `a small file announces itself before its single upload`() {
+        val clock = FakeClock()
+        val media = FakeMediaSource()
+        val reported = mutableListOf<Pair<Long, Long>>()
+        val drainer =
+            Drainer(
+                media,
+                FakeObjectStore(clock),
+                InMemoryStateStore(),
+                clock,
+                RecordingEvents(),
+                progress = { _, bytes, total -> reported += bytes to total },
+            )
+        media.add("photo.jpg", ByteArray(3_000), mtimeSec = 100)
+        clock.advanceSec(1_000)
+
+        drainer.drain(Target(1, "DCIM/Camera/", "cam/"), Mode.BackUpNow, { null }, { null })
+
+        assertEquals(listOf(0L to 3_000L), reported)
+    }
 }

@@ -10,6 +10,7 @@ package mediabackup.probe
 import mediabackup.core.LocalFile
 import mediabackup.core.MediaSource
 import mediabackup.core.RandomAccessSource
+import mediabackup.core.ScanCursor
 import mediabackup.core.Target
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -42,6 +43,13 @@ class DirectoryMediaSource(private val root: Path) : MediaSource {
             .use { stream -> stream.filter { it.isRegularFile() }.sorted().toList() }
             .asSequence()
             .map(::describe)
+
+    /** A plain directory has no change counter: every scan is a full one. */
+    override fun cursor() = ScanCursor("directory", 0)
+
+    override fun changedSince(target: Target, since: ScanCursor): List<LocalFile>? = null
+
+    override fun count(target: Target) = scan(target).count()
 
     override fun stat(target: Target, mediaId: Long): LocalFile? =
         paths[mediaId]?.takeIf { it.isRegularFile() }?.let(::describe)

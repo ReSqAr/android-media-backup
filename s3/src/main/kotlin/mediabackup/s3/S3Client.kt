@@ -24,6 +24,7 @@ import mediabackup.core.ObjectStore
 import mediabackup.core.PendingUpload
 import mediabackup.core.RemoteObject
 import mediabackup.core.StoreException
+import okhttp3.ConnectionPool
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -269,6 +270,9 @@ class S3Client(
                 .readTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(60, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(false)
+                // Reuse a connection only shortly after its last request: servers and routers drop idle
+                // sockets silently, and a request on such a socket ends in "connection reset".
+                .connectionPool(ConnectionPool(2, 20, TimeUnit.SECONDS))
                 .build()
     }
 }

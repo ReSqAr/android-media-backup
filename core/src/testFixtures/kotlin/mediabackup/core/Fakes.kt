@@ -41,6 +41,8 @@ class InMemoryStateStore : StateStore {
 
     override fun files(targetId: Long) = records.values.filter { it.targetId == targetId }
 
+    override fun fileCount(targetId: Long) = records.values.count { it.targetId == targetId }
+
     override fun put(record: FileRecord) {
         records[record.targetId to record.relPath] = record
     }
@@ -75,15 +77,20 @@ class InMemoryStateStore : StateStore {
 }
 
 class FakeMediaSource : MediaSource {
-    class Entry(var file: LocalFile, var bytes: ByteArray)
+    class Entry(var file: LocalFile, var bytes: ByteArray, var generation: Long)
 
     val entries = LinkedHashMap<Long, Entry>()
     var locationAccess = true
     private var nextId = 1L
 
+    /** Like MediaStore's: bumped on every add or edit; [version] changes when the index is rebuilt. */
+    var generation = 0L
+    var version = "v1"
+    val calls = mutableListOf<String>()
+
     fun add(relPath: String, bytes: ByteArray, mtimeSec: Long): LocalFile {
         val file = LocalFile(nextId++, relPath, bytes.size.toLong(), mtimeSec)
-        entries[file.mediaId] = Entry(file, bytes)
+        entries[file.mediaId] = Entry(file, bytes, ++generation)
         return file
     }
 
@@ -91,7 +98,18 @@ class FakeMediaSource : MediaSource {
         val e = entries.getValue(mediaId)
         e.bytes = bytes
         e.file = e.file.copy(size = bytes.size.toLong(), mtimeSec = mtimeSec)
+        e.generation = ++generation
     }
+
+    override fun cursor() = ScanCursor(version, generation)
+
+    override fun changedSince(target: Target, since: ScanCursor): List<LocalFile>? {
+        calls += "changedSince"
+        if (since.version != version) return null
+        return entries.values.filter { it.generation > since.generation }.map { it.file }
+    }
+
+    override fun count(target: Target) = entries.size
 
     fun remove(mediaId: Long) {
         entries.remove(mediaId)
@@ -99,7 +117,10 @@ class FakeMediaSource : MediaSource {
 
     fun bytesOf(relPath: String) = entries.values.first { it.file.relPath == relPath }.bytes
 
-    override fun scan(target: Target) = entries.values.map { it.file }.asSequence()
+    override fun scan(target: Target): Sequence<LocalFile> {
+        calls += "scan"
+        return entries.values.map { it.file }.asSequence()
+    }
 
     override fun stat(target: Target, mediaId: Long) = entries[mediaId]?.file
 

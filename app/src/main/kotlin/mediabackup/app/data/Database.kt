@@ -76,6 +76,9 @@ data class MetaEntity(
     val clockSkewSec: Long,
     @ColumnInfo(defaultValue = "0") val uploadBytesPerSec: Long = 0,
     @ColumnInfo(defaultValue = "0") val lastUploadMs: Long = 0,
+    @ColumnInfo(defaultValue = "") val scanVersion: String = "",
+    @ColumnInfo(defaultValue = "0") val scanGeneration: Long = 0,
+    @ColumnInfo(defaultValue = "0") val lastFullScanMs: Long = 0,
 )
 
 @Entity(tableName = "event", indices = [Index("ts")])
@@ -158,6 +161,9 @@ interface BackupDao {
     )
     fun talliesFlow(targetId: Long): Flow<List<StateTally>>
 
+    @Query("SELECT COUNT(*) FROM file WHERE targetId = :targetId")
+    fun fileCount(targetId: Long): Int
+
     @Query("SELECT * FROM file WHERE targetId = :targetId AND state = 'Failed' ORDER BY mtimeSec DESC")
     fun failedFlow(targetId: Long): Flow<List<FileEntity>>
 
@@ -182,7 +188,7 @@ interface BackupDao {
 
 @Database(
     entities = [FileEntity::class, SessionEntity::class, PartEntity::class, MetaEntity::class, EventEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class BackupDatabase : RoomDatabase() {
@@ -199,10 +205,20 @@ abstract class BackupDatabase : RoomDatabase() {
                 }
             }
 
+        /** 0.2.3 → 0.2.4: where the last media scan left off (incremental scans). */
+        val MIGRATION_2_3 =
+            object : Migration(2, 3) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE target_meta ADD COLUMN scanVersion TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE target_meta ADD COLUMN scanGeneration INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE target_meta ADD COLUMN lastFullScanMs INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+
         fun open(context: Context): BackupDatabase =
             Room
                 .databaseBuilder(context, BackupDatabase::class.java, "backup.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }

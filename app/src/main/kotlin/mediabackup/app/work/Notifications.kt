@@ -24,18 +24,19 @@ object Notifications {
         )
     }
 
-    fun progress(context: Context, text: String): Notification =
+    fun progress(context: Context, text: String, title: String = "Media backup"): Notification =
         Notification
             .Builder(context, PROGRESS)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("Media backup")
+            .setContentTitle(title)
             .setContentText(text)
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setContentIntent(openApp(context))
             .build()
 
-    fun notifyProgress(context: Context, text: String) {
-        runCatching { manager(context).notify(PROGRESS_ID, progress(context, text)) }
+    fun notifyProgress(context: Context, text: String, title: String = "Media backup") {
+        runCatching { manager(context).notify(PROGRESS_ID, progress(context, text, title)) }
     }
 
     fun notifyAttention(context: Context, text: String) {
