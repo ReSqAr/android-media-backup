@@ -53,6 +53,12 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 graph.events.emit(level, kind, message)
                 if (kind == "upload") updateProgress()
             }
+        val version = applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName
+        graph.events.emit(
+            Level.Info,
+            "drain",
+            "started ($mode, app $version, thermal status ${graph.conditions.thermalStatus()})",
+        )
         try {
             val result =
                 withContext(Dispatchers.IO) {

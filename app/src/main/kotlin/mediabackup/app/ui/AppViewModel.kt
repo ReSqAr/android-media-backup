@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -85,6 +86,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         dao
             .talliesFlow(TARGET_ID)
             .map { rows -> Summary(rows.associate { FileState.valueOf(it.state) to Tally(it.files, it.bytes) }) }
+            .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.Eagerly, Summary(emptyMap()))
 
     val meta: StateFlow<TargetMeta> =
@@ -100,6 +102,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val files: StateFlow<List<FileEntity>> =
         dao.attentionFilesFlow(TARGET_ID).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Path and size of the file being uploaded; Room re-emits on every write, this only on a change. */
+    val uploadingFile: StateFlow<Pair<String, Long>?> =
+        dao
+            .attentionFilesFlow(TARGET_ID)
+            .map { rows -> rows.firstOrNull { it.state == FileState.Uploading.name }?.let { it.relPath to it.size } }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val events: StateFlow<List<EventEntity>> =
         dao.recentEventsFlow(200).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -292,7 +302,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         work("Exporting log…") {
             val dir = File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
             val file = File(dir, "media-backup-log.txt")
+            val app = getApplication<Application>()
+            val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
             file.printWriter().use { out ->
+                out.println(
+                    "# Media Backup $version · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}",
+                )
+                out.println("# exported ${Instant.now()} · times are UTC")
                 dao.allEvents().forEach {
                     out.println(
                         "${Instant.ofEpochMilli(it.ts)} ${it.level} ${it.kind} ${it.message}",

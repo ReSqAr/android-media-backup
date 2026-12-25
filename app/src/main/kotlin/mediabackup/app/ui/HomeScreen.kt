@@ -16,6 +16,13 @@ package mediabackup.app.ui
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +45,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import kotlinx.coroutines.delay
 import mediabackup.core.Attention
 import mediabackup.core.FileState
 import mediabackup.core.HomeStatus
@@ -64,7 +73,6 @@ fun HomeScreen(vm: AppViewModel, onDetails: () -> Unit, onFailed: () -> Unit, on
     val status by vm.home.collectAsState()
     val summary by vm.summary.collectAsState()
     val config by vm.config.collectAsState()
-    val files by vm.files.collectAsState()
     val thermal by vm.thermalStatus.collectAsState()
     var askMobile by remember { mutableStateOf(false) }
     val paused = config?.paused == true
@@ -76,7 +84,7 @@ fun HomeScreen(vm: AppViewModel, onDetails: () -> Unit, onFailed: () -> Unit, on
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             (status as? HomeStatus.NeedsYou)?.let { NeedsYouBanner(it.attention, onSetup) }
-            Hero(status, files.firstOrNull { it.state == FileState.Uploading.name }?.let { it.relPath to it.size }, vm)
+            Hero(status, stickyCurrentFile(vm), vm)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Tile(count(summary[FileState.Synced].files), "backed up", Modifier.weight(1f))
                 val failed = summary[FileState.Failed].files
@@ -132,6 +140,23 @@ private fun NeedsYouBanner(attention: Attention, onSetup: () -> Unit) {
     Banner(attention.describe(), WarnSoft, Warn, Icons.Alert, label, action)
 }
 
+/**
+ * The file being uploaded, held across the moment between two files when none is:
+ * it is cleared only after [CURRENT_FILE_GRACE_MS] with nothing uploading.
+ */
+@Composable
+private fun stickyCurrentFile(vm: AppViewModel): Pair<String, Long>? {
+    val uploading by vm.uploadingFile.collectAsState()
+    var shown by remember { mutableStateOf(uploading) }
+    LaunchedEffect(uploading) {
+        if (uploading == null) delay(CURRENT_FILE_GRACE_MS)
+        shown = uploading
+    }
+    return shown
+}
+
+private const val CURRENT_FILE_GRACE_MS = 3_000L
+
 @Composable
 private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewModel) {
     Column(
@@ -157,7 +182,9 @@ private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewMo
             return@Column
         }
         Text("Not in your bucket yet", color = Muted, fontSize = 15.sp)
-        Text(count(status.missing.files), fontSize = 56.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp)
+        Crossfade(status.missing.files, animationSpec = tween(200), label = "missing") { n ->
+            Text(count(n), fontSize = 56.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp)
+        }
         Text("photos and videos · ${bytes(status.missing.bytes)}", color = Muted, fontSize = 15.sp)
         val (pill, icon) =
             when (status) {
@@ -188,7 +215,12 @@ private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewMo
                 }
             }
         Pill(pill, AccentSoft, Accent, icon)
-        if (status is HomeStatus.Uploading && current != null) {
+        // The row stays while uploads run back to back; only the file name and size cross-fade.
+        AnimatedVisibility(
+            visible = status is HomeStatus.Uploading && current != null,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -199,9 +231,13 @@ private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewMo
             ) {
                 Icon(Icons.Photo, null, Modifier.size(28.dp), tint = Muted)
                 Column(Modifier.padding(start = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(current.first.substringAfterLast('/'), fontSize = 14.sp, maxLines = 1)
+                    Crossfade(current, animationSpec = tween(250), label = "file") { file ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(file?.first?.substringAfterLast('/').orEmpty(), fontSize = 14.sp, maxLines = 1)
+                            Text(file?.let { bytes(it.second) }.orEmpty(), color = Muted, fontSize = 12.sp)
+                        }
+                    }
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(bytes(current.second), color = Muted, fontSize = 12.sp)
                 }
             }
         }
@@ -263,10 +299,16 @@ private fun thermalText(status: Int, pauseWhenWarm: Boolean): String =
 
 fun count(n: Int): String = NumberFormat.getIntegerInstance().format(n)
 
-fun duration(sec: Long): String =
-    when {
-        sec < 90 -> "1 min"
-        sec < 3600 -> "${(sec + 30) / 60} min"
-        sec < 48 * 3600 -> "${sec / 3600} h ${(sec % 3600) / 60} min"
+/** Rounded so the text changes rarely: 1-min steps under 10 min, 5 under 1 h, 10 above. */
+fun duration(sec: Long): String {
+    val min = (sec + 30) / 60
+
+    fun round(step: Long) = ((min + step / 2) / step) * step
+    return when {
+        min < 2 -> "1 min"
+        min < 10 -> "$min min"
+        min < 60 -> "${round(5)} min"
+        min < 48 * 60 -> round(10).let { if (it % 60 == 0L) "${it / 60} h" else "${it / 60} h ${it % 60} min" }
         else -> "${(sec + 43_200) / 86_400} days"
     }
+}
