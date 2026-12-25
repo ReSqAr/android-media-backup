@@ -27,7 +27,7 @@ object Notifications {
     fun progress(context: Context, text: String, title: String = "Media backup"): Notification =
         Notification
             .Builder(context, PROGRESS)
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setSmallIcon(mediabackup.app.R.drawable.ic_stat_backup)
             .setContentTitle(title)
             .setContentText(text)
             .setOnlyAlertOnce(true)

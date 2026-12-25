@@ -245,7 +245,7 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
         text,
         Modifier
             .clip(CircleShape)
-            .background(if (selected) Color(0xFF1C1B1F) else Color.White)
+            .background(if (selected) Ink else Color.White)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         color = if (selected) Color.White else Color.Black,

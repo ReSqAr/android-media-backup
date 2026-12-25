@@ -86,7 +86,7 @@ fun HomeScreen(vm: AppViewModel, onDetails: () -> Unit, onFailed: () -> Unit, on
     val paused = config?.paused == true
 
     Column(Modifier.fillMaxSize().background(Page)) {
-        TopBar("Camera backup", action = { IconButton(onClick = onDetails) { Icon(Icons.Menu, "Details") } })
+        TopBar("Negatives", action = { IconButton(onClick = onDetails) { Icon(Icons.Menu, "Details") } })
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -231,7 +231,7 @@ private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewMo
                     error("handled above")
                 }
             }
-        Pill(pill, AccentSoft, Accent, icon)
+        Pill(pill, AccentSoft, AccentInk, icon)
         // The row stays while uploads run back to back; only the file name and size cross-fade.
         AnimatedVisibility(
             visible = status is HomeStatus.Uploading && current != null,
@@ -326,7 +326,7 @@ private fun ProgressRing(fraction: Float) {
 }
 
 private const val RING_GLIDE_MS = 300
-private val RingTrack = Color(0xFFDCE1EA)
+private val RingTrack = Color(0xFFE6E1D8)
 
 @Composable
 private fun Tile(

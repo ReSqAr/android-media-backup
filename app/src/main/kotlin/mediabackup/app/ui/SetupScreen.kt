@@ -256,8 +256,8 @@ private fun FolderStep(vm: AppViewModel, onNext: () -> Unit) {
                     Modifier.fillMaxWidth().clickable { naming = true }.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Plus, null, Modifier.size(20.dp), tint = Accent)
-                    Text("New folder…", Modifier.padding(start = 14.dp), color = Accent, fontSize = 16.sp)
+                    Icon(Icons.Plus, null, Modifier.size(20.dp), tint = AccentInk)
+                    Text("New folder…", Modifier.padding(start = 14.dp), color = AccentInk, fontSize = 16.sp)
                 }
             }
         }
@@ -301,16 +301,16 @@ private fun FolderRow(name: String, selected: Boolean, onSelect: () -> Unit, onO
             .height(44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Folder, null, Modifier.size(20.dp), tint = if (selected) Accent else Muted)
+        Icon(Icons.Folder, null, Modifier.size(20.dp), tint = if (selected) AccentInk else Muted)
         Text(
             name,
             Modifier.padding(start = 14.dp).weight(1f),
-            color = if (selected) Accent else Color.Unspecified,
+            color = if (selected) AccentInk else Color.Unspecified,
             fontSize = 16.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
         )
-        if (selected) Icon(Icons.Check, null, Modifier.size(20.dp), tint = Accent)
+        if (selected) Icon(Icons.Check, null, Modifier.size(20.dp), tint = AccentInk)
         if (onOpen != null) {
             IconButton(onClick = onOpen) { Icon(Icons.Chevron, "Open", Modifier.size(18.dp), tint = Muted) }
         }
