@@ -43,7 +43,7 @@ tests · sideloaded APK · no encryption, no hashing in v1.
 | ~~Q5~~ | → **own client** (hit) | S3 client (behind own `ObjectStore` interface, so low leverage): AWS SDK for Kotlin vs own minimal client on OkHttp | Own client (~6 operations, SigV4) | agree ●●○ |
 | Q5 | Hetzner probe as an allowed pre-sign-off spike | Yes, tiny CLI/test against a throwaway bucket | yes ●●○ |
 | ~~Q4~~ | → **long-running FGS** + explicit "no silent degradation" invariant (attention states, watchdog). **miss**; signal: user wants control & visibility over opportunistic OS scheduling. | Background execution (incl. stretch: foreground "accelerate" mode, likely a user-initiated data-transfer job / visible FGS): WorkManager long-running (dataSync FGS) vs user-initiated data-transfer jobs | plain WorkManager (no FGS, ~10 min runs, resumable) for background + user-initiated data-transfer job for accelerate/backfill | agree ●●○ |
-| Q6 (asked) | Overwrite protection: none / bucket versioning / app-level server-side copy to an archive prefix | app-level archive (bucket is shared with other data) | archive or versioning ●○○ |
+| ~~Q6~~ | → **archive prefix + `.<etag>` suffix** (hit, refined by user) | Overwrite protection: none / bucket versioning / app-level server-side copy to an archive prefix | app-level archive (bucket is shared with other data) | archive or versioning ●○○ |
 | ~~Q8~~ | Key layout → `prefix + path relative to folder` (settled with Q2, rclone semantics) | | |
 | Q9 | Config shape: one remote (endpoint, bucket, creds) × N targets | yes | yes ●●● |
 | Q10 | Filters: media types (images, videos; audio?) + folder list; pending/trashed handled by MediaStore | images+videos | yes ●●○ |
@@ -52,6 +52,14 @@ tests · sideloaded APK · no encryption, no hashing in v1.
 
 Stop condition: after ~Q8 I expect remaining items to be local, and I will
 write the design doc unless my predictions start missing.
+
+## 3b. Stop condition status
+
+Remaining open items (config shape, filters, UI details, observability) are
+local. The Hetzner probe does not need a decision: the design no longer
+*depends* on unverified facts (CopyObject is documented; ListMultipartUploads
+has a DB-based fallback; Content-MD5 ●●○ is the one to confirm) → probe becomes
+implementation step 1. Plan: ask Q7 (v1 scope), then write the design doc.
 
 ## 4. Hetzner facts — expected probe results
 

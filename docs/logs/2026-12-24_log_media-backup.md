@@ -211,4 +211,32 @@ alternative behind `ObjectStore`.
 
 ---
 
-## Q6 — Overwrite protection for edited files (asked, open)
+## Q6 — Overwrite protection for edited files
+
+Options: accept overwrite / bucket versioning / app-level archive.
+
+**Decision: app-level archive, combining the user's suffix idea.** Before
+replacing an existing remote object, server-side copy it to
+
+```
+<prefix>.overwritten/<relative path>.<etag>
+e.g.  phones/pixel11/camera/PXL_20261224_101500.jpg
+  ->  phones/pixel11/camera.overwritten/PXL_20261224_101500.jpg.5d41402abc4b2a76b9719d911017c592
+```
+
+- Separate prefix: the mirror stays exactly "the photos" (adoption preview
+  counts, restores via `rclone copy` of the prefix stay clean).
+- ETag suffix (user's idea): not a media extension, so galleries/tools don't
+  treat it as a JPEG; identifies the replaced content; deterministic, so a
+  retried copy targets the same key (idempotent).
+- Ordering: copy, then upload. A crash in between leaves a harmless archive
+  copy; the file is still `Pending`/`Dirty` and the retry recopies to the same key.
+- Archive entries are never deleted by the app.
+
+Rejected: bucket versioning (bucket-wide scope for a per-app rule, affects
+other tools' data, unverified on Hetzner); sibling `<key>.<etag>` in the
+mirror prefix (pollutes the mirror).
+
+---
+
+## Q7 — Scope of v1 (asked, open)
