@@ -1,0 +1,156 @@
+/*
+ * Look of the app (mockups rev 2): light grey page, white rounded cards,
+ * one blue accent, green for "done", amber for "needs you". Icons are a few
+ * hand-drawn line vectors so the app needs no icon library.
+ */
+package mediabackup.app.ui
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
+
+val Accent = Color(0xFF1F4FC2)
+val AccentSoft = Color(0xFFE6ECFA)
+val Page = Color(0xFFF5F6F8)
+val Good = Color(0xFF1E6B45)
+val GoodSoft = Color(0xFFE5F3EA)
+val Warn = Color(0xFF9A5B00)
+val WarnSoft = Color(0xFFFFF1DC)
+val Bad = Color(0xFFB3261E)
+val Muted = Color(0xFF5F6368)
+val Line = Color(0xFFE3E5E8)
+
+@Composable
+fun BackupTheme(content: @Composable () -> Unit) =
+    MaterialTheme(
+        colorScheme =
+            lightColorScheme(
+                primary = Accent,
+                onPrimary = Color.White,
+                primaryContainer = AccentSoft,
+                background = Page,
+                surface = Page,
+                surfaceContainerLow = Color.White,
+                surfaceContainer = Color.White,
+                surfaceContainerHigh = Color.White,
+                surfaceContainerHighest = Color.White,
+                onSurfaceVariant = Muted,
+                outline = Line,
+                error = Bad,
+            ),
+        shapes = Shapes(medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp)),
+        content = content,
+    )
+
+private fun icon(name: String, draw: PathBuilder.() -> Unit) =
+    ImageVector
+        .Builder(name, 24.dp, 24.dp, 24f, 24f)
+        .path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+            pathBuilder = draw,
+        ).build()
+
+object Icons {
+    val Back =
+        icon("back") {
+            moveTo(15f, 5f)
+            lineTo(8f, 12f)
+            lineTo(15f, 19f)
+        }
+    val Chevron =
+        icon("chevron") {
+            moveTo(9f, 5f)
+            lineTo(16f, 12f)
+            lineTo(9f, 19f)
+        }
+    val Check =
+        icon("check") {
+            moveTo(5f, 12.5f)
+            lineTo(10f, 17.5f)
+            lineTo(19f, 7f)
+        }
+    val Menu =
+        icon("menu") {
+            moveTo(5f, 7f)
+            lineTo(19f, 7f)
+            moveTo(5f, 12f)
+            lineTo(19f, 12f)
+            moveTo(5f, 17f)
+            lineTo(15f, 17f)
+        }
+    val Up =
+        icon("up") {
+            moveTo(12f, 19f)
+            lineTo(12f, 5f)
+            moveTo(6f, 11f)
+            lineTo(12f, 5f)
+            lineTo(18f, 11f)
+        }
+    val Plus =
+        icon("plus") {
+            moveTo(12f, 5f)
+            lineTo(12f, 19f)
+            moveTo(5f, 12f)
+            lineTo(19f, 12f)
+        }
+    val Folder =
+        icon("folder") {
+            moveTo(3f, 7f)
+            lineTo(3f, 18f)
+            lineTo(21f, 18f)
+            lineTo(21f, 9f)
+            lineTo(11f, 9f)
+            lineTo(9f, 6f)
+            lineTo(4f, 6f)
+            close()
+        }
+    val Photo =
+        icon("photo") {
+            moveTo(4f, 5f)
+            lineTo(20f, 5f)
+            lineTo(20f, 19f)
+            lineTo(4f, 19f)
+            close()
+            moveTo(4f, 16f)
+            lineTo(9f, 11f)
+            lineTo(13f, 15f)
+            lineTo(16f, 12f)
+            lineTo(20f, 16f)
+        }
+    val Thermometer =
+        icon("thermometer") {
+            moveTo(14f, 14.8f)
+            lineTo(14f, 5f)
+            arcTo(2f, 2f, 0f, false, false, 10f, 5f)
+            lineTo(10f, 14.8f)
+            arcTo(4f, 4f, 0f, true, false, 14f, 14.8f)
+            close()
+        }
+    val Pause =
+        icon("pause") {
+            moveTo(9f, 6f)
+            lineTo(9f, 18f)
+            moveTo(15f, 6f)
+            lineTo(15f, 18f)
+        }
+    val Alert =
+        icon("alert") {
+            moveTo(12f, 7f)
+            lineTo(12f, 13f)
+            moveTo(12f, 17f)
+            lineTo(12f, 17.01f)
+        }
+}

@@ -54,6 +54,13 @@ import mediabackup.core.retryAll
 import java.io.File
 import java.time.Instant
 
+data class PermissionState(
+    val media: Boolean = false,
+    val location: Boolean = false,
+    val notifications: Boolean = false,
+    val battery: Boolean = false,
+)
+
 data class SetupForm(
     val endpoint: String = "https://nbg1.your-objectstorage.com",
     val region: String = "nbg1",
@@ -133,21 +140,82 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val folders = MutableStateFlow<List<String>>(emptyList())
     val comparison = MutableStateFlow<Comparison?>(null)
 
+    val form = MutableStateFlow(SetupForm())
+
+    /** The folder whose sub-folders [folders] lists ("" = bucket root). */
+    val browsing = MutableStateFlow("")
+
+    fun startSetup() {
+        form.value = formFromConfig()
+        connection.value = null
+        comparison.value = null
+        browsing.value = ""
+    }
+
     /** Step 1: one listing and the server clock. Region is derived from well-known endpoints. */
-    fun connect(form: SetupForm) =
+    fun connect(onConnected: () -> Unit) =
         work("Connecting…") {
-            val result = checkConnection(graph.objectStore(toConfig(form, paused = true)), graph.clock)
+            val result = checkConnection(graph.objectStore(toConfig(form.value, paused = true)), graph.clock)
             connection.value = result
-            folders.value = (result as? ConnectionResult.Connected)?.folders.orEmpty()
+            if (result is ConnectionResult.Connected) {
+                folders.value = result.folders
+                browsing.value = ""
+                withContext(Dispatchers.Main) { onConnected() }
+            }
         }
 
     /** Step 2: browse into a folder of the bucket. */
-    fun browse(form: SetupForm, parent: String) =
-        work(null) { folders.value = graph.objectStore(toConfig(form, paused = true)).listFolders(parent) }
+    fun browse(parent: String) =
+        work(null) {
+            folders.value = graph.objectStore(toConfig(form.value, paused = true)).listFolders(parent)
+            browsing.value = parent
+        }
 
-    fun regionFor(endpoint: String) = regionFromEndpoint(endpoint)
+    /** Step 4: saves the setup paused and compares; nothing is uploaded until [startBackup]. */
+    fun compare() {
+        comparison.value = null
+        saveSetup(form.value) {}
+    }
+
+    fun startBackup() = setPaused(false)
+
+    val permissions = MutableStateFlow(PermissionState())
+    val thermalStatus = MutableStateFlow(0)
+
+    fun refreshDevice() {
+        val device = graph.conditions
+        permissions.value =
+            PermissionState(
+                media =
+                    device.granted(android.Manifest.permission.READ_MEDIA_IMAGES) &&
+                        device.granted(android.Manifest.permission.READ_MEDIA_VIDEO),
+                location = device.granted(android.Manifest.permission.ACCESS_MEDIA_LOCATION),
+                notifications = device.granted(android.Manifest.permission.POST_NOTIFICATIONS),
+                battery = device.batteryUnrestricted(),
+            )
+        thermalStatus.value = device.thermalStatus()
+    }
+
+    fun setRequireCharging(on: Boolean) = updateConfig { it.copy(requireCharging = on) }
+
+    fun setPauseWhenWarm(on: Boolean) = updateConfig { it.copy(pauseWhenWarm = on) }
+
+    /** Saves a setting that the queued work's constraints depend on, then re-queues it. */
+    private fun updateConfig(change: (Config) -> Config) {
+        val current = config.value ?: return
+        val updated = change(current)
+        graph.config.save(updated)
+        if (!updated.paused) {
+            graph.scheduler.stopDrains()
+            graph.scheduler.start()
+        }
+        refresh.value++
+    }
+
+    fun isWarmPauseActive() = config.value?.pauseWhenWarm != false && graph.conditions.isWarm()
 
     fun onResume() {
+        refreshDevice()
         refresh.value++
         if (config.value?.paused == false) {
             graph.scheduler.armContentTrigger()
@@ -160,13 +228,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         config.value?.let {
             SetupForm(it.endpoint, it.region, it.bucket, it.accessKeyId, "", it.prefix, it.requireCharging)
         } ?: SetupForm()
-
-    fun testConnection(form: SetupForm) =
-        work("Testing connection…") {
-            val store = graph.objectStore(toConfig(form, paused = true))
-            store.list(form.prefix).take(1).toList()
-            message.value = "Connection works."
-        }
 
     /** Saves the setup paused and runs the preview reconcile. A changed prefix forgets all cached state. */
     fun saveSetup(form: SetupForm, onDone: () -> Unit) =
@@ -221,8 +282,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             graph.scheduler.drain(Mode.BackUpNow)
         }
 
-    fun retry(file: FileEntity) =
-        work(null) { graph.state.put(next(file.toCore(), FileEvent.ManualRetry)) }
+    fun retry(file: FileRecord) =
+        work(null) {
+            graph.state.put(next(file, FileEvent.ManualRetry))
+            graph.scheduler.drain(Mode.Background)
+        }
 
     fun exportLog(onReady: (Intent) -> Unit) =
         work("Exporting log…") {
@@ -264,6 +328,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             requireCharging = form.requireCharging,
             paused = paused,
             setupAtMs = old?.setupAtMs ?: System.currentTimeMillis(),
+            pauseWhenWarm = old?.pauseWhenWarm ?: true,
         )
     }
 

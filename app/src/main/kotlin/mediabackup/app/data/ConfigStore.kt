@@ -39,6 +39,8 @@ data class Config(
     val requireCharging: Boolean,
     val paused: Boolean,
     val setupAtMs: Long,
+    /** Background uploads wait while Android reports the phone as warm (thermal status ≥ moderate). */
+    val pauseWhenWarm: Boolean = true,
 ) {
     val target get() = Target(TARGET_ID, folder, prefix)
 
@@ -72,6 +74,7 @@ class ConfigStore(context: Context) {
             putBoolean("requireCharging", config.requireCharging)
             putBoolean("paused", config.paused)
             putLong("setupAtMs", config.setupAtMs)
+            putBoolean("pauseWhenWarm", config.pauseWhenWarm)
         }
         state.value = config
     }
@@ -89,6 +92,7 @@ class ConfigStore(context: Context) {
             requireCharging = prefs.getBoolean("requireCharging", false),
             paused = prefs.getBoolean("paused", true),
             setupAtMs = prefs.getLong("setupAtMs", 0),
+            pauseWhenWarm = prefs.getBoolean("pauseWhenWarm", true),
         )
     }
 

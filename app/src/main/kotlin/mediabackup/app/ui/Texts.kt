@@ -7,8 +7,8 @@ import java.util.Locale
 
 fun Attention.describe(): String =
     when (this) {
-        Attention.Credentials -> "The bucket rejected the access key or doesn't exist. Check the setup."
-        is Attention.PermissionMissing -> "Permission needed: ${which.joinToString()}. Nothing is uploaded without it."
+        Attention.Credentials -> "The bucket rejected the access key, or it no longer exists."
+        is Attention.PermissionMissing -> "Allow ${which.joinToString()} so photos are uploaded complete."
         is Attention.ClockSkew -> "The phone's clock is off by $seconds s. Check date and time settings."
         Attention.BatteryRestricted -> "Battery usage is restricted. Set it to \"Unrestricted\" so backups can run."
         Attention.ForegroundDenied -> "Android refused to run the backup in the foreground; it continues slowly."
@@ -29,3 +29,16 @@ fun bytes(n: Long): String =
         n >= 1L shl 20 -> String.format(Locale.ROOT, "%.1f MB", n / (1L shl 20).toDouble())
         else -> String.format(Locale.ROOT, "%.0f KB", n / 1024.0)
     }
+
+/** "14:05" today, "12 Dec" otherwise. */
+fun clock(ms: Long): String {
+    val then =
+        java.time.Instant
+            .ofEpochMilli(ms)
+            .atZone(java.time.ZoneId.systemDefault())
+    val today = java.time.LocalDate.now(then.zone)
+    val pattern = if (then.toLocalDate() == today) "HH:mm" else "d MMM"
+    return java.time.format.DateTimeFormatter
+        .ofPattern(pattern)
+        .format(then)
+}

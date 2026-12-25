@@ -3,6 +3,10 @@
  * charger) and the facts behind the attention states (permissions, battery
  * exemption, foreground-service trouble).
  *
+ * Warm phone: at thermal status ≥ MODERATE (Android's own "starting to
+ * throttle" level) background uploads pause between files and re-check every
+ * minute; "Back up now" ignores it like every other gate.
+ *
  * Background drains also carry the gates as WorkManager constraints; checking
  * them here as well lets a running drain stop between files the moment the
  * phone leaves Wi-Fi, with a reason the card can show.
@@ -38,9 +42,14 @@ class DeviceConditions(private val context: Context, private val config: ConfigS
             !network.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) -> "waiting for Wi-Fi"
             batteryLow -> "battery low"
             config.current()?.requireCharging == true && !plugged -> "waiting for the charger"
+            config.current()?.pauseWhenWarm != false && isWarm() -> "paused while the phone is warm"
             else -> null
         }
     }
+
+    fun thermalStatus(): Int = context.getSystemService(PowerManager::class.java).currentThermalStatus
+
+    fun isWarm(): Boolean = thermalStatus() >= PowerManager.THERMAL_STATUS_MODERATE
 
     fun isMetered(): Boolean =
         networkCapabilities()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
