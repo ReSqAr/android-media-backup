@@ -488,6 +488,9 @@ filesystem-path access.
 Thin vertical slice first (steps 0–4 back up a real photo from the phone),
 then widen. Each step ends with `./gradlew check` green.
 
+Status: steps 0–3 done; the core already covers 5 (multipart, resume, orphan
+cleanup), 6 (archive) and 7 (classification, backoff, breaker, simulation).
+
 ```
  0 ─> 1 ─┬─> 2 probe
          └─> 3 core slice ─> 4 app slice ─┬─> 5 multipart ─> 6 archive ─> 7 failures ─> 8 triggers ─> 10 attention ─> 11 details
@@ -497,7 +500,7 @@ then widen. Each step ends with `./gradlew check` green.
 
 0. Gradle skeleton: `:core`, `:s3`, `:probe`, `:app`; Kotlin, Spotless/ktlint, `check` task.
 1. `:s3`: SigV4, PUT/HEAD/list, test vectors, MinIO tests.
-2. ~~Hetzner probe (Python)~~ done 2026-12-25, see §3.3. `:probe` (Kotlin) reruns the same checks with our own client against MinIO and, by the user, Hetzner.
+2. ~~Hetzner probe (Python)~~ done 2026-12-25, see §3.3. `:probe` (Kotlin) reruns the same checks with our own client (`probe`), and doubles as the workbench (`mirror <dir> <prefix>`).
 3. `:core` slice: model, key mapping, sync rule, state machine, drain with single PUT only, fakes, workbench.
 4. `:app` slice: MediaStore adapter (requireOriginal), Room store, DrainWorker with FGS, "Back up now", minimal card, **location instrumented test**; install on phone.
 5. Multipart: sessions, resume, pre-Complete re-stat, orphan cleanup.

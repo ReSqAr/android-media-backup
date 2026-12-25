@@ -9,3 +9,4 @@ dependencies {
     implementation(libs.kxml2)
     testImplementation(libs.testcontainers)
 }
+dependencies { testImplementation(testFixtures(project(":core"))) }
