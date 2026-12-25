@@ -33,8 +33,29 @@ Making a key (any machine with a JDK):
 keytool -genkeypair -v -storetype PKCS12 -keystore originals-release.jks -alias originals -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Originals"
 ```
 
+Turn it into one line of base64 for the secret. On Linux:
+
 ```bash
 base64 -w0 originals-release.jks
+```
+
+On macOS (its `base64` has no `-w`, and doesn't wrap lines anyway), straight to the clipboard:
+
+```bash
+base64 -i originals-release.jks | pbcopy
+```
+
+macOS ships no Java, so `keytool` needs a JDK (`/usr/libexec/java_home` says whether
+one is installed). Without one, `openssl` (on every Mac) makes an equivalent
+PKCS12 keystore; give the same password at both prompts and use it for
+`SIGNING_STORE_PASSWORD` and `SIGNING_KEY_PASSWORD`, with alias `originals`:
+
+```bash
+openssl req -x509 -newkey rsa:4096 -nodes -keyout key.pem -out cert.pem -days 36500 -subj "/CN=Originals"
+```
+
+```bash
+openssl pkcs12 -export -inkey key.pem -in cert.pem -name originals -out originals-release.jks && rm key.pem cert.pem
 ```
 
 Keep a copy of the keystore and its password somewhere safe (a password
