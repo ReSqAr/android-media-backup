@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Negatives: a strip of film negative with an upload arrow in the middle frame.
+<!-- Originals: a photo with an amber "kept" tick, on the navy background colour.
      108-unit adaptive-icon canvas; everything sits inside the 66-unit safe zone (21..87). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#2C2C2E"
-        android:pathData="M29,32h50a5,5 0,0 1,5 5v34a5,5 0,0 1,-5 5h-50a5,5 0,0 1,-5 -5v-34a5,5 0,0 1,5 -5z" />
-    <path android:fillColor="#F4F2EE"
-        android:pathData="M28.5,35.5h5v4h-5z M40.5,35.5h5v4h-5z M52.5,35.5h5v4h-5z M64.5,35.5h5v4h-5z M74.5,35.5h5v4h-5z
-            M28.5,68.5h5v4h-5z M40.5,68.5h5v4h-5z M52.5,68.5h5v4h-5z M64.5,68.5h5v4h-5z M74.5,68.5h5v4h-5z" />
-    <path android:fillColor="#FF7A1A"
-        android:pathData="M31,43h46a2,2 0,0 1,2 2v18a2,2 0,0 1,-2 2h-46a2,2 0,0 1,-2 -2v-18a2,2 0,0 1,2 -2z" />
-    <path android:strokeColor="#1C1C1E" android:strokeWidth="3.5"
+    <path android:fillColor="#F7F5F0"
+        android:pathData="M34,33h38a5,5 0,0 1,5 5v28a5,5 0,0 1,-5 5h-38a5,5 0,0 1,-5 -5v-28a5,5 0,0 1,5 -5z" />
+    <path android:strokeColor="#14213D" android:strokeWidth="4"
         android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M54,60.5V48 M48.5,53.5L54,48L59.5,53.5" />
+        android:pathData="M36,63l10,-11 8,8 6,-6 9,10" />
+    <path android:fillColor="#E8962E" android:strokeColor="#14213D" android:strokeWidth="3"
+        android:pathData="M72,57a13,13 0,1 1,0 26a13,13 0,1 1,0 -26z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M66.5,70l4,4 7.5,-8" />
 </vector>

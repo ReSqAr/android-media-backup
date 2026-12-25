@@ -86,7 +86,7 @@ fun HomeScreen(vm: AppViewModel, onDetails: () -> Unit, onFailed: () -> Unit, on
     val paused = config?.paused == true
 
     Column(Modifier.fillMaxSize().background(Page)) {
-        TopBar("Negatives", action = { IconButton(onClick = onDetails) { Icon(Icons.Menu, "Details") } })
+        TopBar("Originals", action = { IconButton(onClick = onDetails) { Icon(Icons.Menu, "Details") } })
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -327,7 +327,7 @@ private fun ProgressRing(fraction: Float) {
 }
 
 private const val RING_GLIDE_MS = 1_000
-private val RingTrack = Color(0xFFE6E1D8)
+private val RingTrack = Color(0xFFE8E3D9)
 
 @Composable
 private fun Tile(

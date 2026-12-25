@@ -304,12 +304,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun exportLog(onReady: (Intent) -> Unit) =
         work("Exporting log…") {
             val dir = File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
-            val file = File(dir, "negatives-log.txt")
+            val file = File(dir, "originals-log.txt")
             val app = getApplication<Application>()
             val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
             file.printWriter().use { out ->
                 out.println(
-                    "# Negatives $version · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}",
+                    "# Originals $version · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}",
                 )
                 out.println("# exported ${Instant.now()} · times are UTC")
                 dao.allEvents().forEach {

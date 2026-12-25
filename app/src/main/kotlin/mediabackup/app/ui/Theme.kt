@@ -1,8 +1,8 @@
 /*
- * Look of the app ("Negatives"): warm paper page, white rounded cards, near-black
- * ink for text and buttons, one film-orange accent for progress. Green stays "done"
+ * Look of the app ("Originals"): warm paper page, white rounded cards, navy ink
+ * for text and buttons, one warm amber accent for progress. Green stays "done"
  * and amber stays "needs you", so warnings never look like the brand colour.
- * Orange is too light for text on white, so text in the accent uses AccentInk.
+ * Amber is too light for text on white, so text in the accent uses AccentInk.
  * Icons are a few hand-drawn line vectors so the app needs no icon library.
  */
 package mediabackup.app.ui
@@ -21,18 +21,18 @@ import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-val Ink = Color(0xFF1C1C1E)
-val Accent = Color(0xFFFF7A1A)
-val AccentInk = Color(0xFF8A3B00)
-val AccentSoft = Color(0xFFFFE4CF)
-val Page = Color(0xFFF4F2EE)
+val Ink = Color(0xFF14213D)
+val Accent = Color(0xFFE8962E)
+val AccentInk = Color(0xFF7A4A0C)
+val AccentSoft = Color(0xFFFBEBD3)
+val Page = Color(0xFFF7F5F0)
 val Good = Color(0xFF1E6B45)
 val GoodSoft = Color(0xFFE5F3EA)
 val Warn = Color(0xFF9A5B00)
 val WarnSoft = Color(0xFFFFF1DC)
 val Bad = Color(0xFFB3261E)
 val Muted = Color(0xFF5F6368)
-val Line = Color(0xFFE4E0D8)
+val Line = Color(0xFFE6E1D6)
 
 @Composable
 fun BackupTheme(content: @Composable () -> Unit) =
