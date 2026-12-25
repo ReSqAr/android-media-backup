@@ -67,7 +67,10 @@ class Uploader(
                 if (stopped != null) return stopped
             }
             phase = Phase.Verify
-            verify(key, record, expected)
+            // A confirmed upload is shown as complete, whatever the last progress report said.
+            verify(key, record, expected).also {
+                if (it is UploadOutcome.Uploaded) progress.confirmed(record.relPath, record.size, record.size)
+            }
         } catch (e: Exception) {
             classify(phase, e, target, record)
         }

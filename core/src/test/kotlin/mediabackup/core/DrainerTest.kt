@@ -83,6 +83,29 @@ class DrainerTest {
     }
 
     @Test
+    fun `an upload cut off mid-run is checked again during the run, not only at its end`() {
+        media.add("a.jpg", bytes(10, seed = 1), mtimeSec = 100)
+        media.add("b.jpg", bytes(10, seed = 2), mtimeSec = 200)
+        media.add("c.jpg", bytes(10, seed = 3), mtimeSec = 300)
+        clock.advanceSec(1_000)
+        store.failNext("put", FaultTiming.AfterCommit) { StoreException.Transport("connection reset") }
+        val seen = mutableListOf<FileState?>()
+        val sixMinutesPerFile =
+            Conditions {
+                seen += state.files(target.id).find { it.relPath == "c.jpg" }?.state
+                clock.advanceSec(6 * 60)
+                null
+            }
+
+        drainer.drain(target, Mode.BackUpNow, sixMinutesPerFile) { null }
+
+        // Before picking b: c was just cut off. Before picking a: the periodic check found it.
+        assertEquals(FileState.Dirty, seen[1])
+        assertEquals(FileState.Synced, seen[2])
+        assertEquals(3, store.calls.count { it == "put" }, "c's first put had landed; it is not sent again")
+    }
+
+    @Test
     fun `an interrupted run leaves Uploading, which the next run checks instead of uploading blindly`() {
         media.add("a.jpg", bytes(10), mtimeSec = 100)
         clock.advanceSec(1_000)

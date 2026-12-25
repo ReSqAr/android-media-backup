@@ -10,6 +10,7 @@
  *   resolve       full listing if a reconcile is due or Dirty > headResolveLimit, else HEAD per Dirty
  *   orphans       daily: abort multipart uploads not owned by a live session (see [isLive])
  *   loop          stop?  (cancelled | gate | breaker)  → Stopped
+ *                 every dirtyCheckInterval: HEAD per Dirty (interrupted uploads), errors leave it Dirty
  *                 next Pending due → Picked → upload → Finished → breaker bookkeeping
  *                 none due → one rescan (photos taken during the run) → else end
  * ```
@@ -53,6 +54,8 @@ data class DrainPolicy(
     val breakerThreshold: Int = 5,
     val breakerCooldownMs: Long = 15 * 60 * 1000L,
     val fullScanIntervalMs: Long = 6 * 60 * 60 * 1000L,
+    /** How often a long run re-checks files whose upload was cut off, so they don't wait for the end. */
+    val dirtyCheckIntervalMs: Long = 5 * 60 * 1000L,
 )
 
 const val DAY_MS = 24 * 60 * 60 * 1000L
@@ -110,8 +113,13 @@ class Drainer(
     ): DrainResult {
         val stopReason = { cancellation.cancelledReason() ?: conditions.blockingGate(mode) }
         var rescanned = false
+        var lastDirtyCheckMs = clock.nowMs()
         while (true) {
             stopReason()?.let { return DrainResult.Stopped(it) }
+            if (clock.nowMs() - lastDirtyCheckMs >= policy.dirtyCheckIntervalMs) {
+                lastDirtyCheckMs = clock.nowMs()
+                recheckDirty(target)
+            }
             val record = state.nextPending(target.id, clock.nowMs())
             if (record == null) {
                 if (rescanned) return finish(target)
@@ -240,6 +248,26 @@ class Drainer(
         for (record in state.files(target.id)) {
             if (record.state != FileState.Dirty) continue
             val remote = store.head(Keys.objectKey(target, record.relPath))
+            state.put(next(record, FileEvent.Checked(remote, tolerance(target))))
+        }
+    }
+
+    /**
+     * The in-run variant of [resolveDirtyByHead]: the connection that just cut an upload
+     * off may still be flaky, so a failed HEAD leaves that file Dirty for the next check
+     * instead of ending the run. Auth errors still end it.
+     */
+    private fun recheckDirty(target: Target) {
+        for (record in state.files(target.id)) {
+            if (record.state != FileState.Dirty) continue
+            val remote =
+                try {
+                    store.head(Keys.objectKey(target, record.relPath))
+                } catch (e: StoreException.Auth) {
+                    throw e
+                } catch (_: StoreException) {
+                    continue
+                }
             state.put(next(record, FileEvent.Checked(remote, tolerance(target))))
         }
     }

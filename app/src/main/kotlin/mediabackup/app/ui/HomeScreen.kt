@@ -307,7 +307,8 @@ fun progressOf(sent: Long, total: Long): String {
 
 /**
  * The share of the current file sent so far (mockup "ring with real progress"). Reports
- * arrive every 256 KiB; the ring glides between them instead of jumping.
+ * arrive about once a second; the ring glides between them over the same second, so it
+ * moves steadily instead of stepping.
  */
 @Composable
 private fun ProgressRing(fraction: Float) {
@@ -325,7 +326,7 @@ private fun ProgressRing(fraction: Float) {
     }
 }
 
-private const val RING_GLIDE_MS = 300
+private const val RING_GLIDE_MS = 1_000
 private val RingTrack = Color(0xFFE6E1D8)
 
 @Composable
