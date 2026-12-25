@@ -279,4 +279,18 @@ migrations for cache tables; Hetzner probe as implementation step 2.
 
 ---
 
-## Q8 — What may upload over mobile data? (asked, open)
+## Q8 — What may upload over mobile data?
+
+Options: Wi-Fi only / photos on mobile, videos on Wi-Fi / everything with a cap.
+Recommendation was photos-on-mobile.
+
+**Decision: Wi-Fi only by default, plus a manual escape hatch** with standard
+UX. No per-media-type network policy (not worth the complexity).
+
+Consequences: the "Sync now" action is renamed **"Back up now"**. On a metered
+network it shows a confirmation sheet with the item count and size
+(**Upload now** / **Wait for Wi-Fi**); the gate override lasts for one drain run.
+
+Probe: the user's macOS Python lacks the `ssl` module, so pip cannot install
+boto3. The script now has PEP 723 inline metadata (`uv run hetzner_probe.py`)
+and documents the `/usr/bin/python3` venv alternative.

@@ -44,7 +44,7 @@ Three ideas carry the whole design:
 - **Lossless**: bytes identical to the originals, *including location metadata*.
 - Adopt the existing (mostly complete) rclone upload under the chosen prefix
   without re-uploading.
-- Backup within the same day, unattended. "Sync now" for faster progress.
+- Backup within the same day, unattended. "Back up now" for faster progress.
 - Never delete or overwrite remote data without archiving it first.
 - Constant memory; resumable over flaky networks and process death.
 
@@ -335,9 +335,13 @@ Wi-Fi", and the OS starts the upload when Wi-Fi connects. Nothing polls.
 - The content-URI trigger work re-registers itself each time it fires.
 - A periodic worker (6 h) also runs a scan, enqueues a drain and runs the
   daily full reconcile and the watchdog (§7.3).
-- Gates map to WorkManager constraints: network type, battery not low, and
-  optionally charging (off by default, so the upload starts when you get home,
-  not when you plug in). "Sync now" enqueues the drain without gates (REPLACE).
+- Gates map to WorkManager constraints: Wi-Fi (unmetered network), battery not
+  low, and optionally charging (off by default, so the upload starts when you
+  get home, not when you plug in). There is no per-media-type network policy (Q8).
+- **"Back up now"** is the escape hatch: it enqueues the drain without gates
+  (REPLACE). On a metered network it first shows a standard confirmation sheet:
+  *"You're on mobile data. Upload 12 items (48 MB) now?"* with
+  **Upload now** / **Wait for Wi-Fi**. The override lasts for that one drain run.
 - `ForegroundServiceStartNotAllowedException` → continue as a plain worker and
   record `ForegroundDenied`. WorkManager stop reason "timeout" → `DailyFgsLimit`.
 - Setup deep-links to the app's battery setting ("Unrestricted"); its absence
@@ -372,7 +376,7 @@ Wi-Fi", and the OS starts the upload when Wi-Fi connects. Nothing polls.
 - **Card**: synced (count), to upload (count, size), uploading now (file, %),
   last successful drain, next scheduled run, top attention state.
 - **Details**: counts and sizes by state; failed files with error + retry;
-  configuration (edit prefix, gates, credentials); pause/resume; "Sync now";
+  configuration (edit prefix, gates, credentials); pause/resume; "Back up now";
   "Verify" (forces full reconcile); event log with export (share sheet, text).
 - All numbers come from Room `Flow`s over the status table, so they render
   instantly; a "checking…" chip shows while scan/listing run.
@@ -481,7 +485,7 @@ then widen. Each step ends with `./gradlew check` green.
 1. `:s3`: SigV4, PUT/HEAD/list, test vectors, MinIO tests.
 2. Hetzner probe: `docs/probe/hetzner_probe.py` (Python, all writes confined to a fresh `backup_test_<ts>_<rand>/` prefix), run by the user → report; revisit §3.3 if anything fails. `:probe` (Kotlin) later reruns the same checks with our own client.
 3. `:core` slice: model, key mapping, sync rule, state machine, drain with single PUT only, fakes, workbench.
-4. `:app` slice: MediaStore adapter (requireOriginal), Room store, DrainWorker with FGS, "Sync now", minimal card, **location instrumented test**; install on phone.
+4. `:app` slice: MediaStore adapter (requireOriginal), Room store, DrainWorker with FGS, "Back up now", minimal card, **location instrumented test**; install on phone.
 5. Multipart: sessions, resume, pre-Complete re-stat, orphan cleanup.
 6. Archive on overwrite.
 7. Failure classification, backoff, circuit breaker, randomised simulation tests.

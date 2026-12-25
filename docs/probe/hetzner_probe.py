@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["boto3"]
+# ///
 """Hetzner Object Storage conformance probe for the media backup app.
 
 Answers the assumptions in design §3.3 / §10.1 against a real bucket.
@@ -12,8 +16,11 @@ SAFETY — the bucket holds important data:
   * Cleanup deletes only keys this run created (tracked in memory, re-checked
     against the prefix) and aborts only multipart uploads this run created.
 
-Usage:
-  pip install boto3
+Usage (either):
+  uv run hetzner_probe.py                      # uv fetches Python + boto3 itself
+  python3 -m venv v && v/bin/pip install boto3 && v/bin/python hetzner_probe.py
+  # macOS: if pip says "the ssl module in Python is not available", that Python
+  # was built without OpenSSL; use uv, or /usr/bin/python3 for the venv.
   export S3_ENDPOINT=https://nbg1.your-objectstorage.com S3_BUCKET=<bucket> \
          S3_REGION=nbg1 AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
   python3 hetzner_probe.py            # prints a markdown report, also writes probe_report_<ts>.md
