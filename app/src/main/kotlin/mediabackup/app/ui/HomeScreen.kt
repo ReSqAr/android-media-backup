@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import kotlinx.coroutines.delay
+import mediabackup.app.work.FileProgress
 import mediabackup.core.Attention
 import mediabackup.core.FileState
 import mediabackup.core.HomeStatus
@@ -167,6 +168,7 @@ private const val CURRENT_FILE_GRACE_MS = 3_000L
 
 @Composable
 private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewModel) {
+    val progress by vm.fileProgress.collectAsState()
     Column(
         Modifier
             .fillMaxWidth()
@@ -245,13 +247,38 @@ private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewMo
                     Crossfade(current, animationSpec = tween(250), label = "file") { file ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(file?.first?.substringAfterLast('/').orEmpty(), fontSize = 14.sp, maxLines = 1)
-                            Text(file?.let { bytes(it.second) }.orEmpty(), color = Muted, fontSize = 12.sp)
+                            Text(file?.let { sizeLine(it, progress) }.orEmpty(), color = Muted, fontSize = 12.sp)
                         }
                     }
                 }
             }
         }
     }
+}
+
+/** "312 of 480 MB" for a big file being sent in parts; just the size otherwise. */
+private fun sizeLine(file: Pair<String, Long>, progress: FileProgress?): String {
+    val (path, size) = file
+    if (size < BIG_FILE_BYTES || progress == null || progress.relPath != path) return bytes(size)
+    return progressOf(progress.sent, size)
+}
+
+private const val BIG_FILE_BYTES = 32L shl 20
+
+fun progressOf(sent: Long, total: Long): String {
+    val gb = total >= 1L shl 30
+    val unit = if (gb) (1L shl 30).toDouble() else (1L shl 20).toDouble()
+    val format =
+        if (gb) {
+            "%.2f"
+        } else if (total >= 100L shl 20) {
+            "%.0f"
+        } else {
+            "%.1f"
+        }
+    val label = if (gb) "GB" else "MB"
+    return "${String.format(java.util.Locale.ROOT, format, sent / unit)} of " +
+        "${String.format(java.util.Locale.ROOT, format, total / unit)} $label"
 }
 
 /** A quarter arc on a faint ring, one calm turn per [SPINNER_TURN_MS] (mockup option C). */

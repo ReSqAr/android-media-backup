@@ -39,6 +39,7 @@ class Uploader(
     private val state: StateStore,
     private val clock: Clock,
     private val events: EventSink,
+    private val progress: UploadProgress = UploadProgress.None,
 ) {
     private enum class Phase { Stat, Archive, Put, Create, Part, Complete, Verify }
 
@@ -147,6 +148,15 @@ class Uploader(
         val session = resumableSession(target, record, key) ?: newSession(target, record, key)
         val done = session.parts.associateBy { it.number }.toMutableMap()
         val partCount = ((record.size + session.partSize - 1) / session.partSize).toInt()
+
+        fun confirmed() =
+            done.keys.sumOf {
+                minOf(
+                    session.partSize.toLong(),
+                    record.size - (it - 1L) * session.partSize,
+                )
+            }
+        progress.confirmed(record.relPath, confirmed(), record.size)
         media.open(target, record.mediaId).use { source ->
             for (number in 1..partCount) {
                 if (number in done) continue
@@ -160,6 +170,7 @@ class Uploader(
                 val part = CompletedPart(number, etag)
                 state.addPart(target.id, record.relPath, part)
                 done[number] = part
+                progress.confirmed(record.relPath, confirmed(), record.size)
             }
         }
         enter(Phase.Stat)

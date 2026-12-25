@@ -51,6 +51,8 @@ class S3Client(
     private val config: S3Config,
     private val http: OkHttpClient = defaultHttpClient(),
     private val now: () -> Instant = Instant::now,
+    /** Bytes of the current request body written to the connection so far; for display only. */
+    private val onBodyBytes: (Long) -> Unit = {},
 ) : ObjectStore {
     private enum class Op { Head, List, Put, Create, Part, Complete, Abort, ListUploads, Copy, Time, Delete }
 
@@ -194,7 +196,7 @@ class S3Client(
         val signed = signer.sign(method, hostHeader(url), path, query, headers + contentHeaders, payloadHash, now())
         val requestBody: RequestBody? =
             when {
-                body != null -> body.bytes.toRequestBody(OCTET_STREAM, 0, body.length)
+                body != null -> CountingBody(body.bytes, body.length, onBodyBytes)
                 method == "POST" || method == "PUT" -> ByteArray(0).toRequestBody(null)
                 else -> null
             }
@@ -268,5 +270,37 @@ class S3Client(
                 .writeTimeout(60, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(false)
                 .build()
+    }
+}
+
+/** Writes the body in 64 KiB pieces and reports progress every 256 KiB, so it moves smoothly within a part. */
+private class CountingBody(
+    private val bytes: ByteArray,
+    private val length: Int,
+    private val report: (Long) -> Unit,
+) : RequestBody() {
+    override fun contentType() = OCTET_STREAM_TYPE
+
+    override fun contentLength() = length.toLong()
+
+    override fun writeTo(sink: okio.BufferedSink) {
+        var written = 0
+        var reported = 0
+        while (written < length) {
+            val n = minOf(CHUNK, length - written)
+            sink.write(bytes, written, n)
+            written += n
+            if (written - reported >= REPORT_STEP || written == length) {
+                sink.flush()
+                reported = written
+                report(written.toLong())
+            }
+        }
+    }
+
+    private companion object {
+        const val CHUNK = 64 * 1024
+        const val REPORT_STEP = 256 * 1024
+        val OCTET_STREAM_TYPE = "application/octet-stream".toMediaType()
     }
 }

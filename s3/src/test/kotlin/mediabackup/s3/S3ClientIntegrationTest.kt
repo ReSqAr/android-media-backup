@@ -176,6 +176,16 @@ class S3ClientIntegrationTest {
     }
 
     @Test
+    fun `body bytes are reported while a request is sent`() {
+        val seen = mutableListOf<Long>()
+        val counting = S3Client(config, onBodyBytes = { seen += it })
+        counting.put("progress/one.bin", body(ByteArray(1 shl 20) { it.toByte() }))
+        assertEquals(1L shl 20, seen.last())
+        assertTrue(seen.size >= 4)
+        assertEquals(seen.sorted(), seen)
+    }
+
+    @Test
     fun `end to end - the drainer mirrors a folder through the real client`() {
         val clock = FakeClock(System.currentTimeMillis())
         val media = FakeMediaSource()

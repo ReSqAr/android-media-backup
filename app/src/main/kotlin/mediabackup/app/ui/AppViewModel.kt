@@ -111,6 +111,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** Bytes sent of a big file being uploaded (multipart only), updated while it is sent. */
+    val fileProgress = graph.progress.current
+
     val events: StateFlow<List<EventEntity>> =
         dao.recentEventsFlow(200).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 

@@ -34,6 +34,19 @@ class Body(val bytes: ByteArray, val length: Int, val md5: ByteArray, val sha256
 
 data class PendingUpload(val key: String, val uploadId: String, val initiatedMs: Long)
 
+/**
+ * How far the current file's upload has got: bytes the bucket has confirmed
+ * (whole parts, also those resumed from an earlier run) out of the file size.
+ * For display only; never used to decide anything.
+ */
+fun interface UploadProgress {
+    fun confirmed(relPath: String, bytes: Long, total: Long)
+
+    companion object {
+        val None = UploadProgress { _, _, _ -> }
+    }
+}
+
 interface ObjectStore {
     fun head(key: String): RemoteObject?
 

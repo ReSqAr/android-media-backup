@@ -16,6 +16,7 @@ import mediabackup.app.data.StatusStore
 import mediabackup.app.media.MediaStoreSource
 import mediabackup.app.work.DeviceConditions
 import mediabackup.app.work.Notifications
+import mediabackup.app.work.ProgressTracker
 import mediabackup.app.work.Scheduler
 import mediabackup.core.Clock
 import mediabackup.core.Drainer
@@ -44,10 +45,12 @@ class Graph(context: Context) {
     val conditions = DeviceConditions(context, config)
     val scheduler = Scheduler(context, config)
     val clock = Clock(System::currentTimeMillis)
+    val progress = ProgressTracker()
 
-    fun objectStore(config: Config) = S3Client(config.s3Config(secrets))
+    fun objectStore(config: Config) = S3Client(config.s3Config(secrets), onBodyBytes = progress::inFlight)
 
-    fun drainer(config: Config, sink: EventSink = events) = Drainer(media, objectStore(config), state, clock, sink)
+    fun drainer(config: Config, sink: EventSink = events) =
+        Drainer(media, objectStore(config), state, clock, sink, progress = progress)
 }
 
 val Context.graph: Graph get() = (applicationContext as App).graph

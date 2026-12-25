@@ -64,8 +64,9 @@ class Drainer(
     private val events: EventSink,
     private val policy: DrainPolicy = DrainPolicy(),
     private val random: () -> Double = Math::random,
+    progress: UploadProgress = UploadProgress.None,
 ) {
-    private val uploader = Uploader(store, media, state, clock, events)
+    private val uploader = Uploader(store, media, state, clock, events, progress)
 
     fun drain(target: Target, mode: Mode, conditions: Conditions, cancellation: Cancellation): DrainResult {
         val now = clock.nowMs()

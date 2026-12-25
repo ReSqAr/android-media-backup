@@ -51,7 +51,10 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val events =
             EventSink { level, kind, message ->
                 graph.events.emit(level, kind, message)
-                if (kind == "upload") updateProgress()
+                if (kind == "upload") {
+                    graph.progress.clear()
+                    updateProgress()
+                }
             }
         val version = applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName
         graph.events.emit(
@@ -72,6 +75,7 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             graph.events.emit(Level.Error, "drain", "${e.javaClass.simpleName}: ${e.message}")
             graph.scheduler.followUp(UNEXPECTED_RETRY_MS)
         }
+        graph.progress.clear()
         withContext(Dispatchers.IO) { Watchdog.check(applicationContext) }
         return Result.success()
     }
