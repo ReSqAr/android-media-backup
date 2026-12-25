@@ -18,11 +18,16 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +45,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,7 +58,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -229,7 +237,10 @@ private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewMo
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Photo, null, Modifier.size(28.dp), tint = Muted)
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Line),
+                    contentAlignment = Alignment.Center,
+                ) { CalmSpinner() }
                 Column(Modifier.padding(start = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Crossfade(current, animationSpec = tween(250), label = "file") { file ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -237,12 +248,32 @@ private fun Hero(status: HomeStatus, current: Pair<String, Long>?, vm: AppViewMo
                             Text(file?.let { bytes(it.second) }.orEmpty(), color = Muted, fontSize = 12.sp)
                         }
                     }
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
         }
     }
 }
+
+/** A quarter arc on a faint ring, one calm turn per [SPINNER_TURN_MS] (mockup option C). */
+@Composable
+private fun CalmSpinner() {
+    val angle by rememberInfiniteTransition(label = "spinner").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(SPINNER_TURN_MS, easing = LinearEasing)),
+        label = "angle",
+    )
+    Canvas(Modifier.size(20.dp)) {
+        val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+        val inset = stroke.width / 2
+        val box = Size(size.width - stroke.width, size.height - stroke.width)
+        drawArc(SpinnerTrack, 0f, 360f, false, Offset(inset, inset), box, style = stroke)
+        drawArc(Accent, angle - 90f, 90f, false, Offset(inset, inset), box, style = stroke)
+    }
+}
+
+private const val SPINNER_TURN_MS = 1_600
+private val SpinnerTrack = Color(0xFFC3CBDA)
 
 @Composable
 private fun Tile(
