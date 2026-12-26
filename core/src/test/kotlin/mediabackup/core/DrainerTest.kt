@@ -229,8 +229,12 @@ class DrainerTest {
     }
 
     @Test
-    fun `orphaned multipart uploads are aborted`() {
+    fun `another tool's unfinished upload is left alone for a week, then aborted`() {
         store.createMultipart("cam/forgotten.mp4")
+        drain()
+        assertEquals(1, store.pendingUploadCount, "it may still be running")
+
+        clock.advanceSec(8 * 24 * 60 * 60)
         drain()
         assertEquals(0, store.pendingUploadCount)
     }

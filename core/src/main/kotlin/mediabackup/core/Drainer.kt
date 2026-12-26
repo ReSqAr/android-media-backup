@@ -8,7 +8,8 @@
  *   checkClock    server Date − local clock → meta.clockSkewSec
  *   scan          MediaStore → Scanned events; rows of vanished files deleted
  *   resolve       full listing if a reconcile is due or Dirty > headResolveLimit, else HEAD per Dirty
- *   orphans       daily: abort multipart uploads not owned by a live session (see [isLive])
+ *   orphans       daily: abort our multipart uploads that are no longer live (see [isLive]),
+ *                 and other tools' only once older than orphanMaxAge (they may still be running)
  *   loop          stop?  (cancelled | gate | breaker)  → Stopped
  *                 every dirtyCheckInterval: HEAD per Dirty (interrupted uploads), errors leave it Dirty
  *                 next Pending due → Picked → upload → Finished → breaker bookkeeping
@@ -306,6 +307,8 @@ class Drainer(
         for (upload in store.listMultipartUploads(target.prefix)) {
             val session = sessions[upload.uploadId]
             if (session != null && isLive(session, now)) continue
+            // Not ours: another tool may be uploading into the same prefix right now.
+            if (session == null && now - upload.initiatedMs < policy.orphanMaxAgeMs) continue
             runCatching { store.abort(upload.key, upload.uploadId) }
                 .onSuccess { events.emit(Level.Info, "orphan", "aborted ${upload.key} (${upload.uploadId})") }
             if (session != null) state.deleteSession(target.id, session.relPath)
