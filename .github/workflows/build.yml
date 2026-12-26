@@ -1,8 +1,8 @@
 # Tests and the APK (docs/ci.md).
 #
 #   pull request, push to main   check + release APK  -> workflow artifact (download from the run page)
-#   tag v<versionName>           same, then a GitHub release with the APK attached
 #   manual (Run workflow)        same as a push
+#   called by release.yml        same; release.yml turns the APK into a draft release
 #
 # The APK is signed with the release key from the repository secrets. Pull requests from
 # forks get no secrets, so their APK is unsigned (still useful to see that it builds).
@@ -12,14 +12,25 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
+  workflow_call:
+    outputs:
+      version:
+        description: versionName of the app
+        value: ${{ jobs.build.outputs.version }}
+      name:
+        description: file name of the APK artifact
+        value: ${{ jobs.build.outputs.name }}
+      signed:
+        description: "true when the APK is signed with the release key"
+        value: ${{ jobs.build.outputs.signed }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  # github.workflow is the caller's name when called, so a release never waits on a push build.
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -97,35 +108,3 @@ jobs:
       name: ${{ steps.apk.outputs.name }}
       signed: ${{ steps.apk.outputs.signed }}
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Tag matches the app version, APK is signed
-        run: |
-          if [ "${GITHUB_REF_NAME}" != "v${{ needs.build.outputs.version }}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} but versionName is ${{ needs.build.outputs.version }}"; exit 1
-          fi
-          if [ "${{ needs.build.outputs.signed }}" != "true" ]; then
-            echo "::error::No release key in the secrets; refusing to publish an unsigned APK"; exit 1
-          fi
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build.outputs.name }}
-
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          APK: ${{ needs.build.outputs.name }}
-        # A release made by hand on GitHub (which creates the tag) only gets the APK added.
-        run: |
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "$APK" --repo "$GITHUB_REPOSITORY" \
-              --title "Originals $GITHUB_REF_NAME" --generate-notes
-          fi
