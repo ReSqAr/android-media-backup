@@ -13,6 +13,8 @@
  *   loop          stop?  (cancelled | gate | breaker)  → Stopped
  *                 every dirtyCheckInterval: HEAD per Dirty (interrupted uploads), errors leave it Dirty
  *                 next Pending due → Picked → upload → Finished → breaker bookkeeping
+ *                 LocalChanged → re-stat now: the row takes the file's new size and date, or goes
+ *                                with the file (never retried against a stale row)
  *                 none due → one rescan (photos taken during the run) → else end
  * ```
  *
@@ -84,8 +86,15 @@ class Drainer(
         } catch (e: StoreException.Auth) {
             blocked(target, BlockCause.Auth, e.message ?: "authentication failed")
         } catch (e: StoreException) {
-            recordTransient(target)
-            DrainResult.Stopped("bucket unreachable: ${e.message}")
+            // Counted like a failed upload, so an outage ends in the breaker's pause, not a retry a minute.
+            if (recordTransient(
+                    target,
+                )
+            ) {
+                breakerOpen(target)
+            } else {
+                DrainResult.Stopped("bucket unreachable: ${e.message}")
+            }
         }
     }
 
@@ -151,6 +160,10 @@ class Drainer(
                     if (recordTransient(target)) return breakerOpen(target)
                 }
 
+                UploadOutcome.LocalChanged -> {
+                    refresh(target, record)
+                }
+
                 is UploadOutcome.Blocked -> {
                     return when (outcome.cause) {
                         BlockCause.Stopped -> DrainResult.Stopped(outcome.reason)
@@ -168,11 +181,26 @@ class Drainer(
     private fun finish(target: Target): DrainResult {
         val open = state.files(target.id).filter { it.state == FileState.Pending || it.state == FileState.Dirty }
         if (open.isEmpty()) {
-            updateMeta(target) { it.copy(lastDrainSuccessMs = clock.nowMs()) }
+            updateMeta(target) { it.copy(lastDrainSuccessMs = clock.nowMs(), consecutiveTransientFailures = 0) }
             events.emit(Level.Info, "drain", "all files synced")
             return DrainResult.Drained
         }
         return DrainResult.RetryAt(open.minOf { it.nextAttemptAtMs })
+    }
+
+    /**
+     * The file changed under the upload. Its row takes the new size and date now, or goes with
+     * the file: a scan may not report the change again, and a row that keeps the old values
+     * would be picked, found changed and re-checked without end.
+     */
+    private fun refresh(target: Target, record: FileRecord) {
+        val current = media.stat(target, record.mediaId)?.takeIf { it.relPath == record.relPath }
+        if (current == null) {
+            state.delete(target.id, record.relPath)
+            state.deleteSession(target.id, record.relPath)
+            return
+        }
+        state.file(target.id, record.relPath)?.let { state.put(next(it, FileEvent.Scanned(current))) }
     }
 
     private fun startup(target: Target) {

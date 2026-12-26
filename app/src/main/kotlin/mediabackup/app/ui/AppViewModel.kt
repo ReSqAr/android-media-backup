@@ -252,13 +252,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val old = config.value
             val new = toConfig(form, paused = true)
             graph.scheduler.stopDrains()
-            if (old == null || old.prefix != new.prefix || old.bucket != new.bucket || old.endpoint != new.endpoint) {
-                graph.state.reset(TARGET_ID)
+            // Waits for a stopped drain to finish its request, so it cannot write into the reset tables.
+            graph.runs.wait {
+                if (old == null || old.prefix != new.prefix || old.bucket != new.bucket ||
+                    old.endpoint != new.endpoint
+                ) {
+                    graph.state.reset(TARGET_ID)
+                }
+                graph.config.save(new)
+                val drainer = graph.drainer(new)
+                drainer.scan(new.target)
+                drainer.reconcileByListing(new.target)
             }
-            graph.config.save(new)
-            val drainer = graph.drainer(new)
-            drainer.scan(new.target)
-            drainer.reconcileByListing(new.target)
             comparison.value = Comparison.of(graph.state.files(TARGET_ID))
             withContext(Dispatchers.Main) { onDone() }
         }
@@ -270,11 +275,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun removeBackup() =
         work("Removing backup…") {
             graph.scheduler.stopAll()
-            config.value?.let { current ->
-                val store = graph.objectStore(current)
-                graph.state.sessions(TARGET_ID).forEach { runCatching { store.abort(it.key, it.uploadId) } }
+            graph.runs.wait {
+                config.value?.let { current ->
+                    val store = graph.objectStore(current)
+                    graph.state.sessions(TARGET_ID).forEach { runCatching { store.abort(it.key, it.uploadId) } }
+                }
+                graph.state.reset(TARGET_ID)
             }
-            graph.state.reset(TARGET_ID)
             dao.deleteAllEvents()
             graph.status.notified = emptySet()
             graph.config.clear()

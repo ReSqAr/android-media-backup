@@ -216,6 +216,72 @@ class DrainerTest {
     }
 
     @Test
+    fun `an unreachable bucket opens the breaker instead of being retried every minute`() {
+        media.add("a.jpg", bytes(10), mtimeSec = 100)
+        clock.advanceSec(1_000)
+
+        repeat(4) {
+            store.failNext("serverTime") { StoreException.Transport("no route to host") }
+            assertTrue((drain() as DrainResult.Stopped).reason.startsWith("bucket unreachable"))
+        }
+        store.failNext("serverTime") { StoreException.Transport("no route to host") }
+        assertTrue((drain() as DrainResult.Stopped).reason.startsWith("too many failures"))
+
+        clock.advanceSec(16 * 60)
+        assertEquals(DrainResult.Drained, drain())
+        assertEquals(0, state.meta(target.id).consecutiveTransientFailures)
+    }
+
+    @Test
+    fun `a file that changes under its upload is uploaded as it is now, even if a scan already saw the change`() {
+        var duringStat: (() -> Unit)? = null
+        val watched =
+            object : MediaSource by media {
+                override fun stat(target: Target, mediaId: Long): LocalFile? {
+                    duringStat?.also { duringStat = null }?.invoke()
+                    return media.stat(target, mediaId)
+                }
+            }
+        val drainer = Drainer(watched, store, state, clock, events, random = { 0.5 })
+        val file = media.add("a.jpg", bytes(10, seed = 1), mtimeSec = 100)
+        clock.advanceSec(1_000)
+        // The edit lands as the upload starts; a scan records it and moves the scan cursor past it
+        // before the upload reports back, so no later scan mentions the file again.
+        duringStat = {
+            media.edit(file.mediaId, bytes(12, seed = 2), mtimeSec = clock.now / 1000)
+            drainer.scan(target)
+        }
+        var turns = 0
+
+        val result = drainer.drain(target, Mode.Background, { null }, { if (++turns > 100) "still looping" else null })
+
+        assertEquals(DrainResult.Drained, result)
+        assertArrayEquals(bytes(12, seed = 2), remoteBytes("a.jpg"))
+    }
+
+    @Test
+    fun `a file deleted just before its upload is forgotten at once`() {
+        val file = media.add("a.jpg", bytes(10), mtimeSec = 100)
+        clock.advanceSec(1_000)
+        drain(gate = "waiting for Wi-Fi")
+        assertEquals(FileState.Pending, stateOf("a.jpg"))
+        var once: (() -> Unit)? = { media.remove(file.mediaId) }
+        val vanishing =
+            object : MediaSource by media {
+                override fun stat(target: Target, mediaId: Long): LocalFile? {
+                    once?.also { once = null }?.invoke()
+                    return media.stat(target, mediaId)
+                }
+            }
+
+        val result = Drainer(vanishing, store, state, clock, events).drain(target, Mode.Background, { null }, { null })
+
+        assertEquals(DrainResult.Drained, result)
+        assertEquals(null, state.file(target.id, "a.jpg"))
+        assertFalse("put" in store.calls)
+    }
+
+    @Test
     fun `deleting a local file forgets it and leaves the bucket alone`() {
         val file = media.add("a.jpg", bytes(10), mtimeSec = 100)
         clock.advanceSec(1_000)
