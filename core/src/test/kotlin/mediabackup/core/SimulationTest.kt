@@ -15,9 +15,10 @@ import kotlin.random.Random
  *
  *  1. every local file is Synced and its bytes are in the bucket at its key;
  *  2. every object that was replaced has an archive copy;
- *  3. after the next daily orphan cleanup, no multipart upload is left behind
- *     (uploads whose Create committed but whose response was lost exist only
- *     on the server until then).
+ *  3. once the orphan age (7 days) has passed, the next daily cleanup leaves no
+ *     multipart upload behind (an upload whose Create committed but whose response
+ *     was lost has no session, so it is treated like another tool's upload and
+ *     waits out the full age).
  */
 class SimulationTest {
     companion object {
@@ -80,7 +81,7 @@ class SimulationTest {
         repeat(20) {
             clock.advanceSec(7 * 3600)
             if (drainer.drain(target, Mode.Background, { null }, { null }) == DrainResult.Drained) {
-                clock.advanceSec(25 * 3600)
+                clock.advanceSec(8 * 24 * 3600)
                 assertEquals(DrainResult.Drained, drainer.drain(target, Mode.Background, { null }, { null }))
                 return assertInvariants(media, store, state, trace)
             }
