@@ -18,9 +18,6 @@ on:
       version:
         description: versionName of the app
         value: ${{ jobs.build.outputs.version }}
-      name:
-        description: file name of the APK artifact
-        value: ${{ jobs.build.outputs.name }}
       signed:
         description: "true when the APK is signed with the release key"
         value: ${{ jobs.build.outputs.signed }}
@@ -105,6 +102,7 @@ jobs:
 
     outputs:
       version: ${{ steps.apk.outputs.version }}
-      name: ${{ steps.apk.outputs.name }}
       signed: ${{ steps.apk.outputs.signed }}
+      # No APK name here: it contains "originals", which is also the key alias secret, and
+      # GitHub drops any job output that contains a secret's value. Download by pattern instead.
 

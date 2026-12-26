@@ -29,7 +29,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: v${{ needs.build.outputs.version }}
-      APK: ${{ needs.build.outputs.name }}
     steps:
       - name: Signed, and a new version
         run: |
@@ -45,10 +44,13 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ needs.build.outputs.name }}
+          pattern: "*.apk"
+          merge-multiple: true
 
       - name: Draft the release
         run: |
+          APK=$(ls ./*.apk)
+          [ "$(echo "$APK" | wc -l)" = 1 ] || { echo "::error::expected one APK, got: $APK"; exit 1; }
           gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --draft \
             --target "$GITHUB_SHA" --title "Originals $TAG" --generate-notes
           echo "Draft ready: $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
