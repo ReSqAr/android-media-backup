@@ -9,6 +9,10 @@
 | Tag `v<versionName>` (e.g. `v0.4.0`) | The same, then a GitHub release with the APK attached |
 | "Run workflow" button | The same as a push, for any branch |
 
+A release can also be started on GitHub (Releases → Draft a new release, new tag
+`v<versionName>` on `main`): the tag starts the workflow, which adds the APK to that
+release instead of making a new one.
+
 A release refuses to publish if the tag doesn't match `versionName` in
 `app/build.gradle.kts`, or if the APK would be unsigned.
 
