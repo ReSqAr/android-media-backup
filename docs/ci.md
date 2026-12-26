@@ -1,20 +1,23 @@
 # CI: tests and the APK
 
-`.github/workflows/build.yml` runs `./gradlew check assembleRelease` and keeps the APK.
+Two workflows:
 
-| Trigger | What you get |
-|---|---|
-| Pull request | Tests + APK as a workflow artifact (bottom of the run page) |
-| Push to `main` | The same |
-| Tag `v<versionName>` (e.g. `v0.4.0`) | The same, then a GitHub release with the APK attached |
-| "Run workflow" button | The same as a push, for any branch |
+| Workflow | When | What you get |
+|---|---|---|
+| `build.yml` | every pull request and push to `main`, or "Run workflow" | tests + APK as a workflow artifact (bottom of the run page) |
+| `release.yml` | "Run workflow" on `main` only | the same build, then a **draft** release `v<versionName>` with that APK |
 
-A release can also be started on GitHub (Releases → Draft a new release, new tag
-`v<versionName>` on `main`): the tag starts the workflow, which adds the APK to that
-release instead of making a new one.
+## Making a release
 
-A release refuses to publish if the tag doesn't match `versionName` in
-`app/build.gradle.kts`, or if the APK would be unsigned.
+1. Raise `versionName` (and `versionCode`) in `app/build.gradle.kts` and merge to `main`.
+2. Actions → **Release** → **Run workflow** (branch `main`).
+3. When it is green, open Releases: the draft `v<versionName>` holds the APK. Try it,
+   edit the notes, then **Publish release**. Publishing creates the tag on the commit
+   that was built.
+
+The APK you publish is the one that was built and tested; nothing is rebuilt. The
+workflow refuses if the APK would be unsigned or the version was released before
+(or a draft for it exists: delete the draft to build it again).
 
 ## Release key
 
