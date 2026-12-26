@@ -385,3 +385,19 @@ Small corrections taken autonomously (minimise surprise; design doc amended):
   the updater is joined before the worker ends so no stale notification is re-posted.
 - **Idle connections kept 20 s** (OkHttp default 5 min). Cheap; may or may not reduce resets: the resets in the
   first run came in clusters during continuous traffic, which points at the network rather than idle sockets.
+
+## 2026-12-26: release flow, first run on the real prefix
+
+- **Name and look: Originals** (Negatives was tried and dropped for its connotation). Navy ink, amber accent,
+  warm paper page; launcher icon a photo with an amber tick.
+- **Releases** are built first, then published: Actions → Release builds and tests the signed APK and makes a
+  draft `v<versionName>` with it; publishing the draft creates the tag. The release key lives only in repository
+  secrets. Lesson: GitHub drops job outputs that contain a secret's value (the APK name contained the key alias).
+- **Cut-off uploads are re-checked every 5 min during a run**, not only at its start and end; a failed check
+  leaves the file Dirty. Progress on screen updates once a second.
+- **First run on `phone/Pixel 11/`** (13,821 objects): every local file was adopted by size and date, nothing
+  re-uploaded. The orphan sweep aborted two multipart uploads another tool had left a month earlier.
+- **Other tools' unfinished uploads are left alone until 7 days old** (the same age as ours), so a tool still
+  uploading into the same prefix is never cut off. Our own are aborted as before, once no longer resumable.
+- **Code shrinking (R8)**: deferred. It would bring the APK from 28 MB to roughly 5–8 MB, without renaming so
+  logs stay readable; needs one release-build run on the phone first.
