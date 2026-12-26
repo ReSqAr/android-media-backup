@@ -8,8 +8,10 @@
  *                    RetryAt(t)        drain again at t
  *                    Stopped(gate)     drain again once the gates allow (constraints)
  *                    Stopped(breaker)  drain again after the cooldown
+ *                    Stopped(bucket unreachable)  drain again in a minute, also after "Back up now"
  *                    Blocked           nothing; the attention state asks the user
- *   ScanWorker     new-photo trigger → core.scan (no network) → enqueue drain → re-arm trigger
+ *   ScanWorker     new-photo trigger → core.scan (no network; skipped while a drain runs, which
+ *                  rescans itself) → enqueue drain → re-arm trigger
  *   PeriodicWorker every 6 h → enqueue drain, re-arm trigger, run the watchdog
  * ```
  *
@@ -77,7 +79,10 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         try {
             val result =
                 withContext(Dispatchers.IO) {
-                    graph.drainer(config, events).drain(config.target, mode, graph.conditions) { stopReasonText() }
+                    // A drain this one replaced may still be finishing its request: wait for it.
+                    graph.runs.waitUnless({ isStopped }) {
+                        graph.drainer(config, events).drain(config.target, mode, graph.conditions) { stopReasonText() }
+                    } ?: DrainResult.Stopped("stopped by the system while waiting for the previous run")
                 }
             followUp(result, mode)
         } catch (e: CancellationException) {
@@ -137,11 +142,10 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
                     breakerUntil > now -> graph.scheduler.followUp(breakerUntil - now)
 
-                    // The constraints usually hold this back; the delay only guards against
+                    // A gate, or the bucket did not answer ("Back up now" has no gates, so only that).
+                    // The constraints usually hold a gated drain back; the delay guards against
                     // WorkManager and DeviceConditions disagreeing about a gate (no hot loop).
-                    mode == Mode.Background -> graph.scheduler.followUp(GATE_RECHECK_MS)
-
-                    else -> Unit
+                    else -> graph.scheduler.followUp(GATE_RECHECK_MS)
                 }
             }
         }
@@ -188,7 +192,7 @@ class ScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val graph = applicationContext.graph
         val config = graph.config.current()
         if (config != null && !config.paused) {
-            withContext(Dispatchers.IO) { graph.drainer(config).scan(config.target) }
+            withContext(Dispatchers.IO) { graph.runs.ifFree { graph.drainer(config).scan(config.target) } }
             graph.scheduler.drain(Mode.Background)
         }
         graph.scheduler.armContentTrigger(ExistingWorkPolicy.APPEND_OR_REPLACE)

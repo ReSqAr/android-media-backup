@@ -17,6 +17,7 @@ import mediabackup.app.media.MediaStoreSource
 import mediabackup.app.work.DeviceConditions
 import mediabackup.app.work.Notifications
 import mediabackup.app.work.ProgressTracker
+import mediabackup.app.work.RunLock
 import mediabackup.app.work.Scheduler
 import mediabackup.core.Clock
 import mediabackup.core.Drainer
@@ -46,6 +47,7 @@ class Graph(context: Context) {
     val scheduler = Scheduler(context, config)
     val clock = Clock(System::currentTimeMillis)
     val progress = ProgressTracker()
+    val runs = RunLock()
 
     fun objectStore(config: Config) = S3Client(config.s3Config(secrets), onBodyBytes = progress::inFlight)
 

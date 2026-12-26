@@ -401,3 +401,25 @@ Small corrections taken autonomously (minimise surprise; design doc amended):
   uploading into the same prefix is never cut off. Our own are aborted as before, once no longer resumable.
 - **Code shrinking (R8)**: deferred. It would bring the APK from 28 MB to roughly 5–8 MB, without renaming so
   logs stay readable; needs one release-build run on the phone first.
+
+## 2026-12-26: code review after going public (0.4.2)
+
+A read of the whole codebase. The guarantees held (nothing deletes from the bucket, nothing is Synced
+without the bucket's confirmation, the secret is never logged); the findings were in scheduling.
+
+- **One scan or drain at a time** (`RunLock`). A drain reads a row, uploads, and writes the row back. A
+  new-photo scan in between recorded a changed file's new size and moved the scan cursor on; the drain's
+  write-back then restored the old size, and the file was picked, found changed and re-checked without a
+  pause until the next full scan (up to 6 h). Reproduced in a test. The scan now skips while a drain runs
+  (the drain rescans before it ends), a drain waits for the one it replaced, and setup/remove wait before
+  resetting the tables.
+- **"File changed during upload" refreshes the row at once** from MediaStore (or drops it with the file),
+  so the loop cannot form even if some other writer appears later.
+- **An unreachable bucket counts towards the breaker** also when the run fails before its first upload.
+  Before, a provider outage meant a new run every minute, indefinitely. A fully drained run resets the count.
+  "Back up now" that cannot reach the bucket is now followed up like a background run.
+- **A drain queued for later no longer holds back new photos.** A new photo, the periodic check and
+  "retry" replace a waiting drain (KEEP only while one is running); before, a file backing off for hours
+  delayed everything behind it.
+- Left as they are: a wrong phone clock is reported as wrong credentials by the first request of a run
+  (HEAD errors carry no code); the whole file table is read several times per run.

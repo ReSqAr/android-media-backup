@@ -4,15 +4,19 @@
  *
  * ```text
  *   new photo ─> ScanWorker (content-URI trigger, no constraints) ─> rows Dirty, card updates
- *                    └─> drain(Background)                      KEEP     gates as constraints
- *   every 6 h ─> PeriodicWorker ─> drain(Background) + watchdog  KEEP
+ *                    └─> drain(Background)                      SOON     gates as constraints
+ *   every 6 h ─> PeriodicWorker ─> drain(Background) + watchdog  SOON
  *   "Back up now" ─────────────────> drain(BackUpNow)            REPLACE  no constraints
  *   drain ended with RetryAt / breaker ─> drain(Background, delay) APPEND_OR_REPLACE
+ *
+ *   SOON = KEEP while a drain is running (it rescans before it ends), else REPLACE: a drain
+ *          queued for later (a file backing off for hours, the breaker) must not hold back
+ *          new photos; the drain that replaces it works out its own follow-up.
  * ```
  *
- * All drains share one unique work name, so at most one runs per target: two
- * concurrent drains could upload the same file twice. "Back up now" replaces a
- * drain that is waiting for its gates.
+ * All drains share one unique work name, so they are queued one after another;
+ * [RunLock] covers the moment a replaced drain is still finishing. "Back up now"
+ * replaces a drain that is waiting for its gates.
  */
 package mediabackup.app.work
 
@@ -24,6 +28,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import mediabackup.app.data.ConfigStore
@@ -33,7 +38,24 @@ import java.util.concurrent.TimeUnit
 class Scheduler(context: Context, private val config: ConfigStore) {
     private val work by lazy { WorkManager.getInstance(context) }
 
-    fun drain(mode: Mode, delayMs: Long = 0, policy: ExistingWorkPolicy = defaultPolicy(mode)) {
+    /** Starts a drain: "Back up now" at once, a background drain as soon as its gates allow (SOON above). */
+    fun drain(mode: Mode) {
+        if (mode == Mode.BackUpNow) return enqueue(mode, 0, ExistingWorkPolicy.REPLACE)
+        val existing = work.getWorkInfosForUniqueWork(DRAIN)
+        existing.addListener({
+            val running =
+                runCatching { existing.get() }.getOrDefault(emptyList()).any {
+                    it.state ==
+                        WorkInfo.State.RUNNING
+                }
+            enqueue(mode, 0, if (running) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE)
+        }, Runnable::run)
+    }
+
+    /** Called by a running drain: another one after it, [delayMs] from now. */
+    fun followUp(delayMs: Long) = enqueue(Mode.Background, delayMs, ExistingWorkPolicy.APPEND_OR_REPLACE)
+
+    private fun enqueue(mode: Mode, delayMs: Long, policy: ExistingWorkPolicy) {
         val request =
             OneTimeWorkRequestBuilder<DrainWorker>()
                 .setInputData(workDataOf(DrainWorker.MODE to mode.name))
@@ -42,8 +64,6 @@ class Scheduler(context: Context, private val config: ConfigStore) {
                 .build()
         work.enqueueUniqueWork(DRAIN, policy, request)
     }
-
-    fun followUp(delayMs: Long) = drain(Mode.Background, delayMs, ExistingWorkPolicy.APPEND_OR_REPLACE)
 
     /**
      * Arms the new-photo trigger. A content-URI trigger fires once, so ScanWorker re-arms it with
@@ -87,9 +107,6 @@ class Scheduler(context: Context, private val config: ConfigStore) {
             .setRequiresBatteryNotLow(true)
             .setRequiresCharging(config.current()?.requireCharging == true)
             .build()
-
-    private fun defaultPolicy(mode: Mode) =
-        if (mode == Mode.BackUpNow) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
 
     companion object {
         const val DRAIN = "drain"
