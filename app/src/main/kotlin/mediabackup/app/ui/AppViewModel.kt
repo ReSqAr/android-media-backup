@@ -117,11 +117,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val events: StateFlow<List<EventEntity>> =
         dao.recentEventsFlow(200).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** A drain is running: WorkManager says so, or a file is being sent right now (seen sooner). */
     val draining: StateFlow<Boolean> =
-        WorkManager
-            .getInstance(application)
-            .getWorkInfosForUniqueWorkFlow(Scheduler.DRAIN)
-            .map { infos -> infos.any { it.state == WorkInfo.State.RUNNING } }
+        combine(
+            WorkManager
+                .getInstance(application)
+                .getWorkInfosForUniqueWorkFlow(Scheduler.DRAIN)
+                .map { infos -> infos.any { it.state == WorkInfo.State.RUNNING } },
+            graph.progress.current,
+        ) { running, sending -> running || sending != null }
             .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** The home screen's one status (missing count, complete, waiting, needs you). */
