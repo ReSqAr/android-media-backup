@@ -82,6 +82,8 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             followUp(result, mode)
         } catch (e: CancellationException) {
             notifier.cancel()
+            // Nothing is being sent any more; the home screen reads this as "backing up".
+            graph.progress.clear()
             throw e // the system stopped the worker; WorkManager reschedules it
         } catch (e: Exception) {
             // Outside the core's classification (e.g. the Keystore): log, retry later, let the watchdog see it.
