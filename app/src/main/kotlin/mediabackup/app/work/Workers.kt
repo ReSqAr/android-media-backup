@@ -80,9 +80,17 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             val result =
                 withContext(Dispatchers.IO) {
                     // A drain this one replaced may still be finishing its request: wait for it.
-                    graph.runs.waitUnless({ isStopped }) {
-                        graph.drainer(config, events).drain(config.target, mode, graph.conditions) { stopReasonText() }
-                    } ?: DrainResult.Stopped("stopped by the system while waiting for the previous run")
+                    val result =
+                        graph.runs.waitUnless({ isStopped }) {
+                            graph
+                                .drainer(
+                                    config,
+                                    events,
+                                ).drain(config.target, mode, graph.conditions) { stopReasonText() }
+                        } ?: DrainResult.Stopped("stopped by the system while waiting for the previous run")
+                    // Logged in here: a stopped worker never gets past the end of this block.
+                    endOfRun(result)?.let { graph.events.emit(Level.Info, "drain", it) }
+                    result
                 }
             followUp(result, mode)
         } catch (e: CancellationException) {
@@ -119,6 +127,14 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         if (stopReason == WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT) graph.status.dailyFgsLimitHit = true
         return "stopped by the system (reason $stopReason)"
     }
+
+    /** The log line for a run that ends with files left; the core logs the other endings itself. */
+    private fun endOfRun(result: DrainResult): String? =
+        when (result) {
+            is DrainResult.Stopped -> "ended early: ${result.reason}"
+            is DrainResult.RetryAt -> "ended, the remaining files are retried later"
+            DrainResult.Drained, is DrainResult.Blocked -> null
+        }
 
     private fun followUp(result: DrainResult, mode: Mode) {
         val now = System.currentTimeMillis()

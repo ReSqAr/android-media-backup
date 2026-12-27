@@ -176,6 +176,14 @@ interface BackupDao {
     @Query("SELECT * FROM event ORDER BY id DESC LIMIT :limit")
     fun recentEventsFlow(limit: Int): Flow<List<EventEntity>>
 
+    /** The upload lines of the latest run that has any: those after the last "started" before the last upload. */
+    @Query(
+        "SELECT message FROM event WHERE kind = 'upload' AND level = 'Info' AND id > COALESCE((SELECT MAX(id) " +
+            "FROM event WHERE kind = 'drain' AND message LIKE 'started%' AND id < " +
+            "(SELECT MAX(id) FROM event WHERE kind = 'upload' AND level = 'Info')), 0)",
+    )
+    fun lastRunUploadsFlow(): Flow<List<String>>
+
     @Query("DELETE FROM event")
     fun deleteAllEvents()
 

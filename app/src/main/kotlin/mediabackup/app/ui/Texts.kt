@@ -2,6 +2,10 @@ package mediabackup.app.ui
 
 import mediabackup.core.Attention
 import java.text.DateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -30,15 +34,26 @@ fun bytes(n: Long): String =
         else -> String.format(Locale.ROOT, "%.0f KB", n / 1024.0)
     }
 
-/** "14:05" today, "12 Dec" otherwise. */
-fun clock(ms: Long): String {
-    val then =
-        java.time.Instant
-            .ofEpochMilli(ms)
-            .atZone(java.time.ZoneId.systemDefault())
-    val today = java.time.LocalDate.now(then.zone)
-    val pattern = if (then.toLocalDate() == today) "HH:mm" else "d MMM"
-    return java.time.format.DateTimeFormatter
-        .ofPattern(pattern)
-        .format(then)
+private fun local(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+
+fun day(ms: Long): LocalDate = local(ms).toLocalDate()
+
+/** "06:57:56" */
+fun timeOfDay(ms: Long): String = DateTimeFormatter.ofPattern("HH:mm:ss").format(local(ms))
+
+/** "Today", "Yesterday", "Friday 25 December". */
+fun dayName(day: LocalDate, today: LocalDate = LocalDate.now()): String =
+    when (day) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> DateTimeFormatter.ofPattern("EEEE d MMMM").format(day)
+    }
+
+/** "Today 06:57", "Yesterday 20:47", "25 Dec 20:47", "Never". */
+fun dayAndTime(ms: Long, today: LocalDate = LocalDate.now()): String {
+    if (ms <= 0) return "Never"
+    val then = local(ms)
+    val day = then.toLocalDate()
+    val name = if (day >= today.minusDays(1)) dayName(day, today) else DateTimeFormatter.ofPattern("d MMM").format(day)
+    return "$name ${DateTimeFormatter.ofPattern("HH:mm").format(then)}"
 }

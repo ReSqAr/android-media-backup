@@ -423,3 +423,12 @@ without the bucket's confirmation, the secret is never logged); the findings wer
   delayed everything behind it.
 - Left as they are: a wrong phone clock is reported as wrong credentials by the first request of a run
   (HEAD errors carry no code); the whole file table is read several times per run.
+
+## 2026-12-27: activity log gets its own page (0.4.3)
+
+- **Details summarises, the Activity page doesn't.** Details shows the last complete check, the last upload
+  (files and size of the latest run that uploaded) and a link. The page shows every log line as written, under
+  day headings, so each line can show its time (before: older lines showed only the date). Folding repeated
+  checks on the page was mocked up and rejected: a log page should show the raw data.
+- **A run that ends early logs why** ("ended early: waiting for Wi-Fi"). A real log had a start without an end
+  and no way to tell what happened.
