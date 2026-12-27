@@ -13,7 +13,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import mediabackup.app.data.Config
 import mediabackup.app.data.ConfigStore
+import mediabackup.app.data.EventEntity
 import mediabackup.app.data.TARGET_ID
+import mediabackup.app.ui.ActivityScreen
 import mediabackup.app.ui.AppViewModel
 import mediabackup.app.ui.BackupTheme
 import mediabackup.app.ui.CurrentFileRow
@@ -94,10 +96,29 @@ class ScreensTest {
         repeat(5) { graph.state.put(rec(200 + it, FileState.Failed, 3_000_000, FailureKind.Unreadable)) }
         repeat(2) { graph.state.put(rec(300 + it, FileState.Failed, 3_000_000, FailureKind.Rejected)) }
         graph.state.putMeta(
-            TargetMeta(TARGET_ID, uploadBytesPerSec = 2_000_000, lastUploadMs = System.currentTimeMillis()),
+            TargetMeta(
+                TARGET_ID,
+                uploadBytesPerSec = 2_000_000,
+                lastUploadMs =
+                    System.currentTimeMillis() - 1498 * 60_000,
+                lastDrainSuccessMs =
+                    System.currentTimeMillis() - 1498 * 60_000,
+            ),
         )
-        graph.events.emit(Level.Info, "drain", "uploaded 214 items · 1.0 GB")
-        graph.events.emit(Level.Warn, "upload", "connection dropped; file re-checked, nothing lost")
+        val now = System.currentTimeMillis()
+
+        fun event(ago: Long, level: Level, kind: String, message: String) =
+            graph.db.dao().insertEvent(
+                EventEntity(ts = now - ago * 60_000, level = level.name, kind = kind, message = message),
+            )
+        event(3000, Level.Info, "reconcile", "listed 13821 objects under 'photos/pixel11/camera/'")
+        event(1500, Level.Info, "drain", "started (Background, app 0.4.2, thermal status 0)")
+        event(1500, Level.Info, "upload", "photos/pixel11/camera/PXL_20261225_171158204.jpg (3565158 B)")
+        event(1499, Level.Warn, "upload", "photos/pixel11/camera/PXL_20261225_171021930.mp4: Ambiguous(put: reset)")
+        event(1498, Level.Info, "upload", "photos/pixel11/camera/PXL_20261225_171021930.mp4 (29255270 B)")
+        event(1498, Level.Info, "drain", "all files synced")
+        event(2, Level.Info, "drain", "started (Background, app 0.4.2, thermal status 0)")
+        event(2, Level.Info, "drain", "ended early: waiting for Wi-Fi")
     }
 
     private fun shoot(name: String, content: @androidx.compose.runtime.Composable (AppViewModel) -> Unit) {
@@ -132,7 +153,8 @@ class ScreensTest {
                 )
             }
         }
-        shoot("2-details") { DetailsScreen(it, {}, {}, {}) }
+        shoot("2-details") { DetailsScreen(it, {}, {}, {}, {}) }
+        shoot("2b-activity") { ActivityScreen(it) {} }
         shoot("3-failed") { FailedScreen(it) {} }
         val vm = ViewModelProvider(rule.activity)[AppViewModel::class.java]
         vm.startSetup()

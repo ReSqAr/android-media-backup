@@ -17,11 +17,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -114,8 +116,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Bytes sent of a big file being uploaded (multipart only), updated while it is sent. */
     val fileProgress = graph.progress.current
 
+    private val eventLimit = MutableStateFlow(EVENT_PAGE)
+
+    /** The newest log lines, newest first; [showMoreEvents] adds a page. Read only while the page is open. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     val events: StateFlow<List<EventEntity>> =
-        dao.recentEventsFlow(200).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        eventLimit
+            .flatMapLatest { dao.recentEventsFlow(it) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
+
+    /** Called when the end of a list of [shown] lines is reached. */
+    fun showMoreEvents(shown: Int) {
+        if (shown >= eventLimit.value) eventLimit.value = shown + EVENT_PAGE
+    }
+
+    /** What the most recent run that uploaded anything has uploaded. */
+    val lastUpload: StateFlow<Tally> =
+        dao
+            .lastRunUploadsFlow()
+            .map(::uploadTally)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), Tally(0, 0))
 
     /** A drain is running: WorkManager says so, or a file is being sent right now (seen sooner). */
     val draining: StateFlow<Boolean> =
@@ -376,3 +396,5 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 }
+
+private const val EVENT_PAGE = 300

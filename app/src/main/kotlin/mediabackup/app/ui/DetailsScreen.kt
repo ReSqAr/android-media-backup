@@ -3,8 +3,8 @@
  *
  * ```text
  *   Details   FILES     backed up · to upload · checking with bucket · failed ›
+ *             ACTIVITY  last check · last upload · all activity › (ActivityScreen.kt)
  *             BACKUP    destination › (setup) · only while charging · pause when warm · pause
- *             ACTIVITY  recent events, export log
  *             verify against the bucket · remove this backup
  *   Failed    chips per reason · one row per file with Retry · Copy list / Retry all
  * ```
@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -45,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,11 +52,15 @@ import mediabackup.core.FileState
 import mediabackup.core.Tally
 
 @Composable
-fun DetailsScreen(vm: AppViewModel, onBack: () -> Unit, onFailed: () -> Unit, onSetup: () -> Unit) {
+fun DetailsScreen(
+    vm: AppViewModel,
+    onBack: () -> Unit,
+    onFailed: () -> Unit,
+    onActivity: () -> Unit,
+    onSetup: () -> Unit,
+) {
     val summary by vm.summary.collectAsState()
     val config by vm.config.collectAsState()
-    val events by vm.events.collectAsState()
-    val context = LocalContext.current
     val toUpload = summary[FileState.Pending] + summary[FileState.Uploading]
 
     Column(Modifier.fillMaxSize().background(Page)) {
@@ -82,6 +84,8 @@ fun DetailsScreen(vm: AppViewModel, onBack: () -> Unit, onFailed: () -> Unit, on
                         },
                     ),
                 )
+                SectionLabel("Activity")
+                ActivitySummary(vm, onActivity)
                 SectionLabel("Backup")
                 config?.let { c ->
                     Section(
@@ -112,26 +116,6 @@ fun DetailsScreen(vm: AppViewModel, onBack: () -> Unit, onFailed: () -> Unit, on
                             },
                             { ToggleRow("Pause backup", null, c.paused) { vm.setPaused(it) } },
                         ),
-                    )
-                }
-                SectionLabel("Activity") {
-                    TextButton(onClick = { vm.exportLog { context.startActivity(it) } }) { Text("Export log") }
-                }
-            }
-            val recent = events.take(30)
-            if (recent.isEmpty()) {
-                item { Section(listOf { Text("Nothing yet.", Modifier.padding(vertical = 14.dp), color = Muted) }) }
-            } else {
-                item {
-                    Section(
-                        recent.map { event ->
-                            {
-                                Row(Modifier.padding(vertical = 10.dp)) {
-                                    Text(clock(event.ts), Modifier.width(56.dp), color = Muted, fontSize = 14.sp)
-                                    Text(event.message, fontSize = 14.sp, maxLines = 3)
-                                }
-                            }
-                        },
                     )
                 }
             }

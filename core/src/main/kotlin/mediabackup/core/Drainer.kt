@@ -78,7 +78,7 @@ class Drainer(
     fun drain(target: Target, mode: Mode, conditions: Conditions, cancellation: Cancellation): DrainResult {
         val now = clock.nowMs()
         if (state.meta(target.id).breakerOpenUntilMs > now) {
-            return DrainResult.Stopped("too many failures, pausing until ${state.meta(target.id).breakerOpenUntilMs}")
+            return DrainResult.Stopped("too many failures, pausing uploads")
         }
         return try {
             prepare(target)
@@ -358,7 +358,7 @@ class Drainer(
             it.copy(breakerOpenUntilMs = until, consecutiveTransientFailures = policy.breakerThreshold - 1)
         }
         events.emit(Level.Warn, "breaker", "${policy.breakerThreshold} failures in a row, pausing uploads")
-        return DrainResult.Stopped("too many failures, pausing until $until")
+        return DrainResult.Stopped("too many failures, pausing uploads")
     }
 
     private fun blocked(target: Target, cause: BlockCause, reason: String): DrainResult {

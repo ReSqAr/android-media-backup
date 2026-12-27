@@ -32,7 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
 
-private enum class Screen { Setup, Home, Details, Failed }
+private enum class Screen { Setup, Home, Details, Failed, Activity }
 
 private const val DEVICE_REFRESH_MS = 30_000L
 
@@ -76,15 +76,36 @@ private fun AppScreen(vm: AppViewModel) {
             delay(DEVICE_REFRESH_MS)
         }
     }
-    BackHandler(enabled = screen == Screen.Details || screen == Screen.Failed) {
-        screen = if (screen == Screen.Failed) Screen.Details else Screen.Home
+    BackHandler(enabled = screen == Screen.Details || screen == Screen.Failed || screen == Screen.Activity) {
+        screen = if (screen == Screen.Details) Screen.Home else Screen.Details
     }
 
     when (screen) {
-        Screen.Setup -> SetupScreen(vm, canLeave = config != null, onDone = { screen = Screen.Home })
-        Screen.Home -> HomeScreen(vm, { screen = Screen.Details }, { screen = Screen.Failed }, toSetup)
-        Screen.Details -> DetailsScreen(vm, { screen = Screen.Home }, { screen = Screen.Failed }, toSetup)
-        Screen.Failed -> FailedScreen(vm, onBack = { screen = Screen.Details })
+        Screen.Setup -> {
+            SetupScreen(vm, canLeave = config != null, onDone = { screen = Screen.Home })
+        }
+
+        Screen.Home -> {
+            HomeScreen(vm, { screen = Screen.Details }, { screen = Screen.Failed }, toSetup)
+        }
+
+        Screen.Details -> {
+            DetailsScreen(
+                vm,
+                onBack = { screen = Screen.Home },
+                onFailed = { screen = Screen.Failed },
+                onActivity = { screen = Screen.Activity },
+                onSetup = toSetup,
+            )
+        }
+
+        Screen.Failed -> {
+            FailedScreen(vm, onBack = { screen = Screen.Details })
+        }
+
+        Screen.Activity -> {
+            ActivityScreen(vm, onBack = { screen = Screen.Details })
+        }
     }
     if (busy != null) LinearProgressIndicator(Modifier.fillMaxWidth())
     message?.let {
